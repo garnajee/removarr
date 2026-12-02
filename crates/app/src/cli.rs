@@ -132,7 +132,7 @@ fn hash_password_command() -> u8 {
                 return 1;
             }
             eprintln!(
-                "set REMOVARR_PASSWORD_HASH to this value (write each `$` as `$$` in docker-compose.yml)"
+                "in .env, set REMOVARR_PASSWORD_HASH='<this value>' (keep the single quotes)"
             );
             0
         }
