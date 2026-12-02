@@ -9,7 +9,7 @@ use removarr_reporting::{DashboardInputs, DashboardVm};
 
 use super::{Ctx, bytes, category_key, iso, render, severity_look};
 use crate::error::WebError;
-use crate::state::AppState;
+use crate::state::{AppState, PathMapRow};
 
 #[derive(Debug, Clone)]
 pub struct CategoryRow {
@@ -21,6 +21,16 @@ pub struct CategoryRow {
     pub level: &'static str,
     pub icon: &'static str,
     pub severity_key: &'static str,
+    /// Items of this category that are critical (the urgency counts these, not `count`).
+    pub critical: u64,
+}
+
+/// One line of the urgency card: its text, plus links to what it counts.
+#[derive(Debug, Clone)]
+pub struct ReasonRow {
+    pub text: String,
+    /// `(href, label, count)`.
+    pub links: Vec<(String, String, Option<u64>)>,
 }
 
 #[derive(Debug, Clone)]
@@ -43,6 +53,96 @@ pub struct ServiceRow {
     pub level: &'static str,
     pub icon: &'static str,
     pub observed_at: String,
+    /// A configured service that is not Ok: its card unfolds into the details below.
+    pub problem: bool,
+    /// Sanitized reason recorded with the state (an unreachable service), if any.
+    pub detail: Option<String>,
+    /// What to check, for this state.
+    pub help: Option<String>,
+    /// Issue page that lists what this state is about, if any: `(href, label)`.
+    pub issues_link: Option<(String, String)>,
+    /// qBittorrent mapping errors: which paths fail, why, and the configured mappings.
+    pub mapping: Option<MappingView>,
+}
+
+/// What a `mapping_errors` card unfolds into (texts already translated).
+#[derive(Debug, Clone)]
+pub struct MappingView {
+    /// How many torrents cannot be mapped.
+    pub summary: String,
+    pub prefixes: Vec<PrefixRow>,
+    /// Prefixes left out of the list, if any.
+    pub more: Option<String>,
+    /// `(qBittorrent prefix, where it lands in removarr)`.
+    pub rules: Vec<(String, String)>,
+}
+
+#[derive(Debug, Clone)]
+pub struct PrefixRow {
+    pub prefix: String,
+    /// Path field and torrent count, e.g. "save path, 3 torrents".
+    pub what: String,
+    pub why: String,
+    pub fix: String,
+}
+
+fn mapping_view(
+    ctx: &Ctx,
+    m: &removarr_reporting::MappingErrorsVm,
+    rules: &[PathMapRow],
+) -> MappingView {
+    let prefixes = m
+        .prefixes
+        .iter()
+        .map(|p| {
+            let field = match p.field.as_str() {
+                "save_path" => ctx.tr.t("service.mapping.field.save_path").to_string(),
+                "download_path" => ctx.tr.t("service.mapping.field.download_path").to_string(),
+                "content_path" => ctx.tr.t("service.mapping.field.content_path").to_string(),
+                "file" => ctx.tr.t("service.mapping.field.file").to_string(),
+                other => other.to_string(),
+            };
+            let (why, fix) = if p.fault == "invalid" {
+                (
+                    ctx.tr
+                        .fmt("service.mapping.fault.invalid", &[("reason", &p.reason)]),
+                    ctx.tr.t("service.mapping.fix.invalid").to_string(),
+                )
+            } else {
+                (
+                    ctx.tr.t("service.mapping.fault.no_rule").to_string(),
+                    ctx.tr
+                        .fmt("service.mapping.fix.no_rule", &[("prefix", &p.prefix)]),
+                )
+            };
+            PrefixRow {
+                prefix: p.prefix.clone(),
+                what: format!(
+                    "{field}, {}",
+                    ctx.tn("service.mapping.torrents_using", p.torrents)
+                ),
+                why,
+                fix,
+            }
+        })
+        .collect();
+    MappingView {
+        summary: ctx.tn("service.mapping.torrents", m.torrents),
+        prefixes,
+        more: (m.more > 0).then(|| ctx.tn("service.mapping.more", m.more)),
+        rules: rules
+            .iter()
+            .map(|r| {
+                let target = if r.parent_of_roots {
+                    ctx.tr
+                        .fmt("service.mapping.parent_of", &[("roots", &r.target)])
+                } else {
+                    r.target.clone()
+                };
+                (r.service_prefix.clone(), target)
+            })
+            .collect(),
+    }
 }
 
 fn service_state_key(k: &str) -> &'static str {
@@ -53,6 +153,15 @@ fn service_state_key(k: &str) -> &'static str {
         "not_configured" => "service.not_configured",
         "mapping_errors" => "service.mapping_errors",
         _ => "service.unknown",
+    }
+}
+
+fn service_help_key(k: &str) -> &'static str {
+    match k {
+        "unavailable" => "service.help.unavailable",
+        "auth_rejected" => "service.help.auth_rejected",
+        "mapping_errors" => "service.help.mapping_errors",
+        _ => "service.help.unknown",
     }
 }
 
@@ -76,7 +185,7 @@ fn reason_key(k: &str) -> &'static str {
 pub struct DashboardView {
     pub vm: DashboardVm,
     pub categories: Vec<CategoryRow>,
-    pub reasons: Vec<(&'static str, Option<u64>)>,
+    pub reasons: Vec<ReasonRow>,
     pub services: Vec<ServiceRow>,
     pub potential: String,
     pub shared: String,
@@ -159,13 +268,42 @@ pub async fn show(ctx: Ctx, State(s): State<AppState>) -> Result<Response, WebEr
             level: severity_look(sev(c.max_severity)).0,
             icon: severity_look(sev(c.max_severity)).1,
             severity_key: severity_look(sev(c.max_severity)).2,
+            critical: c.critical,
         })
         .collect();
     let reasons = vm
         .urgency
         .reasons
         .iter()
-        .map(|r| (ctx.tr.t(reason_key(r.key)), r.count))
+        .map(|r| {
+            let key = reason_key(r.key);
+            let text = match r.count {
+                Some(n) => ctx.tn(key, n),
+                None => ctx.tr.t(key).to_string(),
+            };
+            let links = match r.key {
+                "critical_issues" => vm
+                    .categories
+                    .iter()
+                    .filter(|c| c.critical > 0)
+                    .map(|c| {
+                        (
+                            format!("/issues/{}", c.category.as_str()),
+                            ctx.tr.t(category_key(c.category)).to_string(),
+                            Some(c.critical),
+                        )
+                    })
+                    .collect(),
+                "service_not_ok" => vm
+                    .services
+                    .iter()
+                    .filter(|x| x.problem)
+                    .map(|x| (format!("#service-{}", x.service), x.service.clone(), None))
+                    .collect(),
+                _ => Vec::new(),
+            };
+            ReasonRow { text, links }
+        })
         .collect();
     let services = vm
         .services
@@ -186,6 +324,22 @@ pub async fn show(ctx: Ctx, State(s): State<AppState>) -> Result<Response, WebEr
                 _ => "alert-triangle",
             },
             observed_at: x.observed_at_iso.clone(),
+            problem: x.problem,
+            detail: x.detail.clone().filter(|_| x.state_key == "unavailable"),
+            help: x
+                .problem
+                .then(|| ctx.tr.t(service_help_key(x.state_key)).to_string()),
+            issues_link: (x.state_key == "mapping_errors").then(|| {
+                let c = removarr_domain::issue::IssueCategory::UnmappedTorrent;
+                (
+                    format!("/issues/{}", c.as_str()),
+                    ctx.tr.t(category_key(c)).to_string(),
+                )
+            }),
+            mapping: x
+                .mapping
+                .as_ref()
+                .map(|m| mapping_view(&ctx, m, &s.settings.qbit_path_map)),
         })
         .collect();
     let view = DashboardView {

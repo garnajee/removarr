@@ -86,6 +86,26 @@ details > summary { min-height: var(--tap); display: flex; align-items: center; 
 .cards { list-style: none; margin: 0 0 var(--gap); padding: 0; }
 .cards > li { margin: 0 0 var(--gap); }
 @media (min-width: 960px) { .cards > li { margin: 0; } }
+/* compact issue list: one dense row per item; stacked on phones, a single line from 960px */
+.irows { list-style: none; margin: 0 0 var(--gap); padding: 0; max-width: 100%; }
+.irow { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 0.5rem; align-items: center; padding: 0.25rem 0.5rem; border: 1px solid var(--border); border-left-width: 4px; border-radius: var(--radius); background: var(--surface); margin-bottom: 0.25rem; min-width: 0; }
+.irow.ok { border-left-color: var(--ok); } .irow.warn { border-left-color: var(--warn); } .irow.crit { border-left-color: var(--crit); } .irow.info { border-left-color: var(--info); }
+.irow > * { min-width: 0; }
+.irow-sel { grid-row: 1 / span 3; padding: 0; min-width: var(--tap); justify-content: center; }
+.irow-main { display: flex; flex-direction: column; min-width: 0; }
+.irow-name, .irow-torrent { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.irow-name .badge-icon { vertical-align: -2px; margin-right: 0.25rem; }
+.irow-torrent { color: var(--muted); font-size: 0.875rem; }
+.irow-flags { display: flex; flex-wrap: wrap; gap: 0.25rem; align-items: center; }
+.irow-meta { display: flex; flex-wrap: wrap; gap: 0 0.75rem; margin: 0; font-size: 0.875rem; }
+.irow-meta div { display: flex; gap: 0.25rem; }
+.irow-meta dt { color: var(--muted); } .irow-meta dd { margin: 0; }
+@media (min-width: 960px) {
+  .irow { grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 0 1rem; }
+  .irow-sel { grid-row: auto; }
+  .irow-flags { justify-content: flex-end; }
+  .irow-meta { flex-wrap: nowrap; white-space: nowrap; }
+}
 .badge { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.125rem 0.5rem; border-radius: 999px; border: 1px solid currentColor; font-size: 0.875rem; font-weight: 600; white-space: nowrap; }
 .badge svg { width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 .badge.ok { color: var(--ok); background: var(--ok-bg); } .badge.warn { color: var(--warn); background: var(--warn-bg); }
@@ -97,6 +117,8 @@ details > summary { min-height: var(--tap); display: flex; align-items: center; 
 dl.facts { display: grid; grid-template-columns: 1fr; gap: 0.125rem 1rem; }
 dl.facts dt { color: var(--muted); margin-top: 0.5rem; } dl.facts dd { margin: 0; overflow-wrap: anywhere; }
 @media (min-width: 600px) { dl.facts { grid-template-columns: minmax(12rem, 18rem) 1fr; } dl.facts dt { margin-top: 0; } }
+/* short values (sizes) beside their label: the label wraps, the value never does, even in a narrow card */
+@media (min-width: 600px) { dl.facts.numbers { grid-template-columns: minmax(0, 1fr) auto; } dl.facts.numbers dd { white-space: nowrap; text-align: right; } }
 .tag { font-size: 0.8125rem; color: var(--muted); }
 .muted { color: var(--muted); }
 .panel-danger { border: 2px solid var(--crit); background: var(--crit-bg); color: var(--crit); border-radius: var(--radius); padding: 0.75rem; margin: var(--gap) 0; }
@@ -151,3 +173,7 @@ th, td { text-align: left; padding: 0.5rem; border-bottom: 1px solid var(--borde
 @media (prefers-contrast: more) { .card, .badge, button, input, select { border-width: 2px; } }
 @media (forced-colors: active) { .badge, .card { border: 2px solid CanvasText; } :focus-visible { outline-color: Highlight; } }
 .badge-icon { width: 0.875rem; height: 0.875rem; vertical-align: -0.1em; }
+/* issue list: never let a long name widen the page */
+#list-region, #selection { min-width: 0; max-width: 100%; }
+/* qBittorrent mapping errors: long service paths wrap inside the card */
+ul.mapping { padding-left: 1.25rem; } ul.mapping li { overflow-wrap: anywhere; margin-bottom: 0.25rem; }

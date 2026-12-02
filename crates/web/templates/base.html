@@ -29,14 +29,14 @@
 <nav class="tabbar" aria-label="{{ ctx.tr.t("nav.main") }}">
 <ul>
 <li><a href="/"{% if ctx.on("/", false) %} aria-current="page"{% endif %}>{{ ctx.tr.t("nav.dashboard") }}</a></li>
-<li><details><summary>{{ ctx.tr.t("nav.issues") }}</summary>
+<li><details name="nav-menu"><summary>{{ ctx.tr.t("nav.issues") }}</summary>
 <div class="sheet-panel"><ul>
 {% for t in ctx.tabs() %}<li><a href="/issues/{{ t.slug }}"{% if t.current %} aria-current="page"{% endif %}>{{ t.label }}</a></li>
 {% endfor %}<li><a href="/ignored"{% if ctx.on("/ignored", false) %} aria-current="page"{% endif %}>{{ ctx.tr.t("nav.ignored") }}</a></li>
 </ul></div></details></li>
 <li><a href="/jobs"{% if ctx.on("/jobs", true) %} aria-current="page"{% endif %}>{{ ctx.tr.t("nav.jobs") }}</a></li>
 <li><a href="/history"{% if ctx.on("/history", false) %} aria-current="page"{% endif %}>{{ ctx.tr.t("nav.history") }}</a></li>
-<li><details><summary>{{ ctx.tr.t("nav.more") }}</summary>
+<li><details name="nav-menu"><summary>{{ ctx.tr.t("nav.more") }}</summary>
 <div class="sheet-panel"><ul>
 <li><a href="/plans"{% if ctx.on("/plans", true) %} aria-current="page"{% endif %}>{{ ctx.tr.t("nav.plans") }}</a></li>
 <li><a href="/auto"{% if ctx.on("/auto", false) %} aria-current="page"{% endif %}>{{ ctx.tr.t("nav.auto") }}</a></li>

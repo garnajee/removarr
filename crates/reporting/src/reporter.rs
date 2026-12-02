@@ -279,11 +279,32 @@ fn service_vm(service: &str, state: &ServiceState, at: i64, current: bool) -> Se
         ServiceState::Unavailable { reason } => ("unavailable", None, Some(clean(reason))),
         ServiceState::AuthRejected => ("auth_rejected", None, None),
         ServiceState::NotConfigured => ("not_configured", None, None),
-        ServiceState::MappingErrors { count } => (
+        ServiceState::MappingErrors { count, .. } => (
             "mapping_errors",
             None,
             Some(format!("{count} mapping error(s)")),
         ),
+    };
+    let mapping = match state {
+        ServiceState::MappingErrors {
+            count,
+            prefixes,
+            more_prefixes,
+        } => Some(MappingErrorsVm {
+            torrents: *count,
+            prefixes: prefixes
+                .iter()
+                .map(|p| MappingPrefixVm {
+                    prefix: clean(&p.prefix),
+                    field: clean(&p.field),
+                    fault: clean(&p.fault),
+                    reason: clean(&p.reason),
+                    torrents: p.torrents,
+                })
+                .collect(),
+            more: *more_prefixes,
+        }),
+        _ => None,
     };
     ServiceVm {
         service: service.to_string(),
@@ -295,6 +316,7 @@ fn service_vm(service: &str, state: &ServiceState, at: i64, current: bool) -> Se
         observed_at: at,
         observed_at_iso: iso(at),
         current,
+        mapping,
     }
 }
 
@@ -825,6 +847,7 @@ impl Reporter {
                         observed_at: at,
                         observed_at_iso: iso(at),
                         current: false,
+                        mapping: None,
                     },
                 })
             })
@@ -1331,7 +1354,10 @@ impl Reporter {
                     self.planned_for(&primary).await?,
                 )
             } else {
-                (Vec::new(), Vec::new(), Vec::new())
+                // List rows show the torrent name (from the current snapshot): first few only.
+                let mut t = self.torrents_of(&hashes_raw).await?;
+                t.truncate(3);
+                (t, Vec::new(), Vec::new())
             };
             let first_seen: i64 = g(&r, "first_seen_at")?;
             let combined = removarr_domain::evidence::combined_completeness(&evidence);
@@ -2103,5 +2129,43 @@ mod tests {
         let mut out = vec![];
         describe_target(&t, &mut out);
         assert_eq!(out, ["torrent:abc"]);
+    }
+
+    #[test]
+    fn mapping_errors_carry_their_cleaned_prefixes() {
+        use removarr_domain::session::MappingErrorPrefix;
+        let st = ServiceState::MappingErrors {
+            count: 4,
+            prefixes: vec![MappingErrorPrefix {
+                prefix: "/dl/http://u:hunter2@h/x".into(),
+                field: "save_path".into(),
+                fault: "no_rule".into(),
+                reason: String::new(),
+                torrents: 4,
+            }],
+            more_prefixes: 2,
+        };
+        let vm = service_vm("qbittorrent", &st, 0, false);
+        let m = vm.mapping.unwrap();
+        assert_eq!((m.torrents, m.more, m.prefixes.len()), (4, 2, 1));
+        assert!(!m.prefixes[0].prefix.contains("hunter2"));
+        assert_eq!(m.prefixes[0].fault, "no_rule");
+        let old = ServiceState::MappingErrors {
+            count: 1,
+            prefixes: vec![],
+            more_prefixes: 0,
+        };
+        assert!(
+            service_vm("qbittorrent", &old, 0, false)
+                .mapping
+                .unwrap()
+                .prefixes
+                .is_empty()
+        );
+        assert!(
+            service_vm("qbittorrent", &ServiceState::AuthRejected, 0, false)
+                .mapping
+                .is_none()
+        );
     }
 }

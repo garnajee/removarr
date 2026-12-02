@@ -120,6 +120,33 @@ async fn a_dry_run_process_builds_no_mutating_adapter() {
 }
 
 #[tokio::test]
+async fn qbittorrent_path_map_reaches_the_dashboard_as_root_labels_only() {
+    let f = Fixture::new();
+    fs::create_dir(f.base.join("completed").join("tv")).unwrap();
+    let b = f.base.to_str().unwrap();
+    let mut env = f.env();
+    env.insert(
+        "REMOVARR_QBIT_PATH_MAP".into(),
+        // nested app paths need the matching nested service prefixes (config rule)
+        format!("/all={b},/all/completed={b}/completed,/all/completed/tv={b}/completed/tv"),
+    );
+    let app = build(&env, wiring::default_guard()).await;
+    let rows = &app.state.settings.qbit_path_map;
+    let find = |p: &str| rows.iter().find(|r| r.service_prefix == p).unwrap();
+    assert_eq!(find("/all/completed").target, "completed");
+    assert!(!find("/all/completed").parent_of_roots);
+    assert_eq!(find("/all/completed/tv").target, "completed:tv");
+    let all = find("/all");
+    assert!(all.parent_of_roots);
+    assert!(
+        all.target.starts_with("completed, media-"),
+        "{}",
+        all.target
+    );
+    assert!(rows.iter().all(|r| !r.target.contains(b)), "no host path");
+}
+
+#[tokio::test]
 async fn a_live_configuration_builds_the_live_set_and_touches_no_root() {
     let f = Fixture::new();
     let before = f.tree();

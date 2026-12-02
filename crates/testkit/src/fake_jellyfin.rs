@@ -320,9 +320,14 @@ fn record(s: &Shared, method: &str, path: &str, q: &BTreeMap<String, String>, h:
     });
 }
 
+/// Like Jellyfin 12 (`EnableLegacyAuthorization=false`): only `Authorization: MediaBrowser
+/// ..., Token="..."` is accepted; the legacy `X-Emby-Token` header is ignored.
 fn authed(h: &HeaderMap) -> bool {
-    h.get("x-emby-token")
+    h.get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("MediaBrowser "))
+        .and_then(|v| v.split("Token=\"").nth(1))
+        .and_then(|v| v.split('"').next())
         .is_some_and(|t| t == FAKE_TOKEN)
 }
 

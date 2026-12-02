@@ -24,5 +24,5 @@ pub mod state;
 pub use router::build;
 pub use state::{
     Access, AppState, Denied, ExcludedItem, FailClosedGuard, Guard, JobControl, MediaSearch,
-    PlanControl, Principal, ReadModel, Readiness, UseCaseError, WebSettings,
+    PathMapRow, PlanControl, Principal, ReadModel, Readiness, UseCaseError, WebSettings,
 };

@@ -16,7 +16,7 @@ use removarr_domain::torrent::{
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
-use crate::issues::{ArrObservation, QbitObservation, mapping_faults};
+use crate::issues::{ArrObservation, QbitObservation, mapping_error_prefixes, mapping_faults};
 
 /// qBittorrent major version from a version string such as `v5.0.4` or `4.6.7`. Unknown or
 /// unparsable gives 0, which no allowlist state accepts (fail-closed).
@@ -104,8 +104,31 @@ pub async fn read_qbit(
         .filter(|f| f.iter().any(|(_, k)| k.is_error()))
         .count();
     let state = if faults > 0 {
+        let (prefixes, more_prefixes) = mapping_error_prefixes(&snapshot);
+        let summary: Vec<String> = prefixes
+            .iter()
+            .map(|p| {
+                let why = if p.reason.is_empty() {
+                    p.fault.clone()
+                } else {
+                    format!("{} ({})", p.fault, p.reason)
+                };
+                format!(
+                    "{} [{}] {}: {} torrent(s)",
+                    p.prefix, p.field, why, p.torrents
+                )
+            })
+            .collect();
+        tracing::warn!(
+            torrents = faults,
+            more_prefixes,
+            prefixes = %summary.join("; "),
+            "qBittorrent torrents with paths removarr cannot map (check REMOVARR_QBIT_PATH_MAP)"
+        );
         ServiceState::MappingErrors {
             count: u32::try_from(faults).unwrap_or(u32::MAX),
+            prefixes,
+            more_prefixes,
         }
     } else {
         ServiceState::Ok { version }

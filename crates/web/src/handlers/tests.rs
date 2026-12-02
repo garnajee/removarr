@@ -696,6 +696,11 @@ impl World {
                 hide_recent_days: 2,
                 arr_grab,
                 configured_services: vec![ServiceKind::Qbittorrent, ServiceKind::Sonarr],
+                qbit_path_map: vec![crate::state::PathMapRow {
+                    service_prefix: "/downloads/movies".into(),
+                    target: "completed:movies".into(),
+                    parent_of_roots: false,
+                }],
             }),
         };
         Self {

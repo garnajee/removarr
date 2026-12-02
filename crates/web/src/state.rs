@@ -200,6 +200,19 @@ pub struct WebSettings {
     pub arr_grab: bool,
     /// Services with a configured URL; refresh and rescan routes refuse the others.
     pub configured_services: Vec<ServiceKind>,
+    /// `REMOVARR_QBIT_PATH_MAP` entries, shown next to qBittorrent mapping errors.
+    pub qbit_path_map: Vec<PathMapRow>,
+}
+
+/// One path mapping entry for display: the service prefix as configured, and where it lands
+/// as root labels (absolute host paths are never rendered, architecture 12.4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PathMapRow {
+    pub service_prefix: String,
+    /// `root` or `root:rel` when the app path is inside a root; else the roots it contains.
+    pub target: String,
+    /// The app path is a parent folder of the roots in `target`.
+    pub parent_of_roots: bool,
 }
 
 /// Everything a handler can reach.

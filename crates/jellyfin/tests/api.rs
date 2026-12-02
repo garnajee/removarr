@@ -138,7 +138,10 @@ async fn health_and_version_succeed() {
         .into_iter()
         .find(|x| x.path == "/System/Info")
         .unwrap();
-    assert!(info.token_ok, "token travels in X-Emby-Token");
+    assert!(
+        info.token_ok,
+        "token travels in Authorization: MediaBrowser"
+    );
     assert!(info.query.is_empty(), "token must never be in the query");
 }
 

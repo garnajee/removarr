@@ -34,7 +34,7 @@ use removarr_qbit::{QbitController, QbitReader};
 use removarr_reporting::{LogBuffer, Reporter};
 use removarr_storage::{Db, Repos};
 use removarr_web::auth::{Auth, AuthSettings, AuthSetupError};
-use removarr_web::{AppState, FailClosedGuard, Guard, WebSettings};
+use removarr_web::{AppState, FailClosedGuard, Guard, PathMapRow, WebSettings};
 use removarr_workflows::actions::{self, ActionPorts, ActionSettings, Mutators};
 use removarr_workflows::evaluate::VerifyPorts;
 use removarr_workflows::issues::IssueSettings;
@@ -110,6 +110,47 @@ fn adapter<T>(
 
 fn usize_of(v: u32) -> usize {
     usize::try_from(v).unwrap_or(1)
+}
+
+/// `REMOVARR_QBIT_PATH_MAP` for the dashboard: the app side becomes root labels, never an
+/// absolute host path.
+fn qbit_path_map(cfg: &Config) -> Vec<PathMapRow> {
+    let roots = cfg.paths.roots();
+    cfg.paths
+        .rules(ServiceKind::Qbittorrent)
+        .iter()
+        .map(|r| {
+            let service_prefix = removarr_reporting::redact::truncate(
+                &removarr_domain::redact::sanitize(&r.service_prefix),
+                200,
+            );
+            match roots.locate(&r.app_path) {
+                Some(p) if p.rel.as_str().is_empty() => PathMapRow {
+                    service_prefix,
+                    target: p.root.as_str().to_string(),
+                    parent_of_roots: false,
+                },
+                Some(p) => PathMapRow {
+                    service_prefix,
+                    target: format!("{}:{}", p.root.as_str(), p.rel.as_str()),
+                    parent_of_roots: false,
+                },
+                None => {
+                    let under = format!("{}/", r.app_path);
+                    let ids: Vec<&str> = roots
+                        .all()
+                        .filter(|x| x.path.starts_with(&under))
+                        .map(|x| x.id.as_str())
+                        .collect();
+                    PathMapRow {
+                        service_prefix,
+                        target: ids.join(", "),
+                        parent_of_roots: true,
+                    }
+                }
+            }
+        })
+        .collect()
 }
 
 /// Builds every component from a validated configuration. `guard` is the authentication
@@ -385,6 +426,7 @@ pub async fn build(
             hide_recent_days: cfg.thresholds.hide_recent_days,
             arr_grab: capabilities.contains(&Capability::ArrGrab),
             configured_services: services.clone(),
+            qbit_path_map: qbit_path_map(cfg),
         }),
     };
     let report = WiringReport {

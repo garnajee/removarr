@@ -328,10 +328,10 @@ async fn detail_carries_torrents_annexes_and_planned_consequences() {
         (100, 90, 1)
     );
     assert_eq!(p.kind, "DeleteJunk");
-    // an issue no plan targets has nothing planned; list rows skip the detail queries
+    // an issue no plan targets has nothing planned; list rows skip the annex and plan queries (torrent names stay, capped)
     assert!(detail('c', true).await.planned.is_empty());
     let plain = detail('b', false).await;
-    assert!(plain.torrents.is_empty() && plain.annexes.is_empty() && plain.planned.is_empty());
+    assert!(plain.torrents.len() <= 3 && plain.annexes.is_empty() && plain.planned.is_empty());
 }
 
 #[tokio::test]

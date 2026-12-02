@@ -40,7 +40,10 @@ pub use explain::{
     evidence_level, explain,
 };
 pub use files::{extension, is_orphan_subtitle, is_release_part_dir, release_dir};
-pub use index::{MappingFault, PathField, Protection, TorrentIndex, mapping_faults, protection};
+pub use index::{
+    MAX_MAPPING_PREFIXES, MappingFault, PathField, Protection, TorrentIndex,
+    mapping_error_prefixes, mapping_faults, protection,
+};
 pub use input::{ArrObservation, IssueSettings, Observation, QbitObservation};
 pub use perm::{can_modify_dir, permission_findings};
 pub use scope::{Perimeter, QbitPerimeter, RootPerimeter, perimeter};

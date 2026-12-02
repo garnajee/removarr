@@ -30,11 +30,39 @@ impl ServiceKind {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ServiceState {
-    Ok { version: String },
-    Unavailable { reason: String },
+    Ok {
+        version: String,
+    },
+    Unavailable {
+        reason: String,
+    },
     AuthRejected,
     NotConfigured,
-    MappingErrors { count: u32 },
+    /// `count` torrents have a path that cannot be mapped. `prefixes` is a bounded display
+    /// summary (absent from rows written before it existed); `more_prefixes` counts the
+    /// prefixes left out of it.
+    MappingErrors {
+        count: u32,
+        #[serde(default)]
+        prefixes: Vec<MappingErrorPrefix>,
+        #[serde(default)]
+        more_prefixes: u32,
+    },
+}
+
+/// One directory, as qBittorrent reports it, whose torrents cannot be mapped. Display only:
+/// sanitized and truncated where it is built.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MappingErrorPrefix {
+    pub prefix: String,
+    /// `save_path`, `download_path`, `content_path` or `file`.
+    pub field: String,
+    /// `no_rule` or `invalid`.
+    pub fault: String,
+    /// Why an invalid path was rejected; empty for `no_rule`.
+    #[serde(default)]
+    pub reason: String,
+    pub torrents: u32,
 }
 
 impl ServiceState {
@@ -135,6 +163,33 @@ impl AuditSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mapping_errors_rows_written_before_the_summary_still_load() {
+        let old: ServiceState = serde_json::from_str(r#"{"MappingErrors":{"count":3}}"#).unwrap();
+        assert_eq!(
+            old,
+            ServiceState::MappingErrors {
+                count: 3,
+                prefixes: vec![],
+                more_prefixes: 0
+            }
+        );
+        let new = ServiceState::MappingErrors {
+            count: 2,
+            prefixes: vec![MappingErrorPrefix {
+                prefix: "/downloads/tv".into(),
+                field: "save_path".into(),
+                fault: "no_rule".into(),
+                reason: String::new(),
+                torrents: 2,
+            }],
+            more_prefixes: 1,
+        };
+        let back: ServiceState =
+            serde_json::from_str(&serde_json::to_string(&new).unwrap()).unwrap();
+        assert_eq!(back, new);
+    }
 
     #[test]
     fn only_running_can_finish() {

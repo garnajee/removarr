@@ -40,15 +40,17 @@
 <button type="reset">{{ ctx.tr.t("issues.reset") }}</button>
 </p>
 {% endif %}
-<ul class="cards">
-{% for r in v.rows %}<li class="card {{ r.level }}">
-<label class="check"><input type="checkbox" name="issue_ids" value="{{ r.id }}"{% if r.checked %} checked{% endif %}><span class="vh">{{ ctx.tr.t("issues.select_item") }} {{ r.name }}</span><span aria-hidden="true">{{ ctx.tr.t("issues.select") }}</span></label>
-<p><a href="/issues/{{ r.category }}/{{ r.id }}"><strong translate="no">{{ r.name }}</strong></a></p>
-<p>{% call c::badge(r.level, r.icon, ctx.tr.t(r.severity_key)) %}
-<span class="pill"><svg class="badge-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><use href="#i-{% if r.kind == "folder" %}folder{% else %}file{% endif %}"/></svg> {% if r.kind == "folder" %}{{ ctx.tr.t("issues.kind.folder_one") }}{% else %}{{ ctx.tr.t("issues.kind.file_one") }}{% endif %}</span>
+<ul class="irows">
+{% for r in v.rows %}<li class="irow {{ r.level }}">
+<label class="check irow-sel"><input type="checkbox" name="issue_ids" value="{{ r.id }}"{% if r.checked %} checked{% endif %}><span class="vh">{{ ctx.tr.t("issues.select_item") }} {{ r.name }}</span></label>
+<div class="irow-main">
+<a class="irow-name" href="/issues/{{ r.category }}/{{ r.id }}" translate="no"><svg class="badge-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><use href="#i-{% if r.kind == "folder" %}folder{% else %}file{% endif %}"/></svg><span class="vh">{% if r.kind == "folder" %}{{ ctx.tr.t("issues.kind.folder_one") }}{% else %}{{ ctx.tr.t("issues.kind.file_one") }}{% endif %}: </span><strong>{{ r.name }}</strong></a>
+{% if !r.torrent_name.is_empty() %}<span class="irow-torrent" translate="no"><span class="muted">{{ ctx.tr.t("issues.torrent") }}:</span> {{ r.torrent_name }}{% if r.torrent_more > 0 %} <span class="muted">+{{ r.torrent_more }}</span>{% endif %}</span>{% endif %}
+</div>
+<div class="irow-flags">{% call c::badge(r.level, r.icon, ctx.tr.t(r.severity_key)) %}
 {% if r.blockers > 0 %}<span class="pill">{{ ctx.tn("issues.blockers_pill", r.blockers) }}</span>{% endif %}
-{% if r.incomplete %}<span class="pill">{{ ctx.tr.t("state.incomplete") }}</span>{% endif %}</p>
-<dl class="meta">
+{% if r.incomplete %}<span class="pill">{{ ctx.tr.t("state.incomplete") }}</span>{% endif %}</div>
+<dl class="irow-meta">
 <div><dt>{{ ctx.tr.t("issues.col.age") }}</dt><dd>{{ ctx.tn("unit.day", r.age_days) }}</dd></div>
 <div><dt>{{ ctx.tr.t("issues.col.size") }}</dt><dd>{{ r.size }}</dd></div>
 <div><dt>{{ ctx.tr.t("issues.col.torrents") }}</dt><dd>{{ r.torrents }}</dd></div>

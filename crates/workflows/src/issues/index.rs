@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use removarr_domain::fs::{EntryKind, PhysicalId, RootInventory};
 use removarr_domain::path::RootedPath;
+use removarr_domain::session::MappingErrorPrefix;
 use removarr_domain::torrent::{
     MappedPath, TorrentFile, TorrentHash, TorrentInfo, TorrentSnapshot, TorrentState,
     destructive_eligible, is_working_file,
@@ -101,6 +102,75 @@ pub fn mapping_faults(
         }
     }
     out
+}
+
+/// Most prefixes kept in a mapping error summary, and longest kept text (characters).
+pub const MAX_MAPPING_PREFIXES: usize = 10;
+const MAX_PREFIX_CHARS: usize = 200;
+
+fn bounded(text: &str) -> String {
+    let s = removarr_domain::redact::sanitize(text);
+    if s.chars().count() <= MAX_PREFIX_CHARS {
+        return s;
+    }
+    let mut out: String = s.chars().take(MAX_PREFIX_CHARS).collect();
+    out.push('\u{2026}');
+    out
+}
+
+/// Where the torrents with a mapping error point, for display: each such torrent counts once,
+/// under its first unmappable path (save path, download path, content path, then files). Save
+/// and download paths are kept whole, content and file paths by their parent directory.
+/// Returns the [`MAX_MAPPING_PREFIXES`] prefixes with the most torrents and how many were left
+/// out. Text is sanitized and truncated.
+#[must_use]
+pub fn mapping_error_prefixes(snapshot: &TorrentSnapshot) -> (Vec<MappingErrorPrefix>, u32) {
+    let mut groups: BTreeMap<(String, PathField, MappingFault), (String, u32)> = BTreeMap::new();
+    for t in &snapshot.torrents {
+        let files = snapshot.files.get(&t.hash).map_or(&[][..], Vec::as_slice);
+        let first = std::iter::once((PathField::SavePath, &t.save_path))
+            .chain(t.download_path.iter().map(|d| (PathField::DownloadPath, d)))
+            .chain(std::iter::once((PathField::ContentPath, &t.content_path)))
+            .chain(
+                files
+                    .iter()
+                    .flat_map(|f| f.candidates.iter().map(|c| (PathField::File, c))),
+            )
+            .find(|(_, p)| p.is_mapping_error());
+        let Some((field, p)) = first else { continue };
+        let (fault, reason) = match p {
+            MappedPath::Invalid { reason, .. } => (MappingFault::Invalid, reason.as_str()),
+            _ => (MappingFault::NoRule, ""),
+        };
+        let raw = p.raw();
+        let dir = match field {
+            PathField::SavePath | PathField::DownloadPath => raw,
+            PathField::ContentPath | PathField::File => match raw.rsplit_once('/') {
+                Some(("", _)) => "/",
+                Some((d, _)) => d,
+                None => raw,
+            },
+        };
+        let e = groups
+            .entry((dir.to_string(), field, fault))
+            .or_insert_with(|| (reason.to_string(), 0));
+        e.1 += 1;
+    }
+    let mut rows: Vec<_> = groups.into_iter().collect();
+    rows.sort_by(|a, b| b.1.1.cmp(&a.1.1).then_with(|| a.0.cmp(&b.0)));
+    let more = u32::try_from(rows.len().saturating_sub(MAX_MAPPING_PREFIXES)).unwrap_or(u32::MAX);
+    let kept = rows
+        .into_iter()
+        .take(MAX_MAPPING_PREFIXES)
+        .map(|((prefix, field, fault), (reason, n))| MappingErrorPrefix {
+            prefix: bounded(&prefix),
+            field: field.as_str().to_string(),
+            fault: fault.as_str().to_string(),
+            reason: bounded(&reason),
+            torrents: n,
+        })
+        .collect();
+    (kept, more)
 }
 
 /// Version-aware protection verdict (stricter than `destructive_eligible`, INV-28): `pausedUP`

@@ -1,4 +1,4 @@
-//! Shared HTTP core: token header, timeouts, bounded body reads, status mapping, read retries.
+//! Shared HTTP core: authorization header, timeouts, bounded body reads, status mapping, read retries.
 //!
 //! Errors never carry the host, the URL, headers or upstream bodies: only the operation label
 //! (`GET /Items`) and a reason. The token lives in a sensitive header value.
@@ -8,13 +8,26 @@ use std::time::Duration;
 
 use removarr_config::Secret;
 use removarr_domain::error::{ErrorClass, PortError};
-use reqwest::header::{HeaderMap, HeaderValue, USER_AGENT};
+use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderValue, USER_AGENT};
 use reqwest::redirect::Policy;
 use serde::de::DeserializeOwned;
 use url::Url;
 
-/// Header carrying the API key. Never put in the query string (it would reach logs).
-const TOKEN_HEADER: &str = "X-Emby-Token";
+/// The API key travels in `Authorization: MediaBrowser Token="..."`, the scheme Jellyfin 10.11
+/// and 12 always accept. Jellyfin 12 ignores the legacy `X-Emby-Token` header by default
+/// (`EnableLegacyAuthorization=false`). Never put in the query string (it would reach logs).
+fn authorization(api_key: &str) -> Option<HeaderValue> {
+    if api_key.is_empty() || api_key.contains(['"', ',', '\\']) {
+        return None;
+    }
+    let version = env!("CARGO_PKG_VERSION");
+    let mut v = HeaderValue::from_str(&format!(
+        "MediaBrowser Client=\"removarr\", Device=\"removarr\", DeviceId=\"removarr\", Version=\"{version}\", Token=\"{api_key}\""
+    ))
+    .ok()?;
+    v.set_sensitive(true);
+    Some(v)
+}
 
 /// Timeouts, response cap and read retry policy (architecture section 8.4).
 #[derive(Debug, Clone)]
@@ -91,15 +104,14 @@ impl Core {
         api_key: &Secret,
         settings: HttpSettings,
     ) -> Result<Self, PortError> {
-        let mut token = HeaderValue::from_str(api_key.expose()).map_err(|_| {
+        let token = authorization(api_key.expose()).ok_or_else(|| {
             PortError::new(
                 ErrorClass::Config,
                 "jellyfin api key is not a valid header value",
             )
         })?;
-        token.set_sensitive(true);
         let mut headers = HeaderMap::new();
-        headers.insert(TOKEN_HEADER, token);
+        headers.insert(AUTHORIZATION, token);
         headers.insert(USER_AGENT, HeaderValue::from_static("removarr"));
         // No redirects (the token must never follow a redirect) and no environment proxy
         // (Jellyfin is a local service).

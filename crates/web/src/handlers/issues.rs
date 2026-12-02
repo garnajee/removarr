@@ -42,6 +42,10 @@ pub struct RowView {
     pub size: String,
     pub size_bytes: u64,
     pub torrents: usize,
+    /// Name of the first known torrent (qBittorrent text, untrusted; empty when none is known).
+    pub torrent_name: String,
+    /// Further known torrents beyond the first.
+    pub torrent_more: usize,
     pub severity: &'static str,
     pub blockers: usize,
     /// Presentation of the severity: css class, glyph id and label key.
@@ -289,6 +293,12 @@ fn row_view(r: &IssueRowVm, now_ms: i64) -> RowView {
         size: bytes(r.logical_bytes),
         size_bytes: r.logical_bytes,
         torrents: r.torrent_count,
+        torrent_name: r
+            .torrents
+            .first()
+            .map(|t| t.name.clone())
+            .unwrap_or_default(),
+        torrent_more: r.torrent_count.saturating_sub(1),
         severity: sev,
         blockers: r.blockers.len(),
         level,

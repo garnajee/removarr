@@ -269,6 +269,7 @@ impl World {
                 hide_recent_days: 2,
                 arr_grab: false,
                 configured_services: vec![],
+                qbit_path_map: vec![],
             }),
         };
         Self {

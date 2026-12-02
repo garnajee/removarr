@@ -9,8 +9,9 @@ use askama::Template as _;
 use removarr_domain::plan::ActionKind;
 use removarr_reporting::{
     CategoryCountVm, EvidenceVm, ExplanationVm, HistoryRowVm, LogLevel as RLevel, OutcomeVm,
-    ReasonOfActionVm, SeriesKind, SeriesPointVm, SeriesVm, ServiceVm, SessionVm,
+    ReasonOfActionVm, SeriesKind, SeriesPointVm, SeriesVm, ServiceVm, SessionVm, TorrentVm,
 };
+use removarr_reporting::{MappingErrorsVm, MappingPrefixVm};
 use removarr_workflows::plans::ActionPreview;
 use std::collections::BTreeMap;
 
@@ -195,6 +196,91 @@ fn json_fr() -> BTreeMap<String, String> {
     serde_json::from_str(include_str!("../../../../../locales/fr.json")).unwrap()
 }
 
+#[tokio::test]
+async fn issue_row_shows_the_escaped_torrent_name() {
+    let w = World::new(Arc::new(AllowGuard));
+    {
+        let mut r = hostile_row(ID_A, "Beta.txt", false);
+        r.torrents = vec![TorrentVm {
+            hash: "a".repeat(40),
+            name: HOSTILE.into(),
+            state: "uploading".into(),
+        }];
+        w.read.over.lock().unwrap().rows = Some(vec![r]);
+    }
+    let list = page(&w, "/issues/junk").await;
+    assert!(list.contains("irow-torrent"), "torrent line missing");
+    assert!(list.contains(&esc(HOSTILE)), "escaped torrent name missing");
+    assert!(
+        !list.contains("<script>alert(1)"),
+        "torrent name not escaped"
+    );
+}
+
+#[tokio::test]
+async fn qbittorrent_mapping_errors_card_tells_what_to_fix_in_both_locales() {
+    let w = World::new(Arc::new(AllowGuard));
+    {
+        let mut d = dashboard_vm();
+        d.services = vec![ServiceVm {
+            service: "qbittorrent".into(),
+            state_key: "mapping_errors",
+            ok: false,
+            problem: true,
+            version: None,
+            detail: Some("12 mapping error(s)".into()),
+            observed_at: NOW,
+            observed_at_iso: "2023-11-14T22:13:20.000Z".into(),
+            current: false,
+            mapping: Some(MappingErrorsVm {
+                torrents: 12,
+                prefixes: vec![
+                    MappingPrefixVm {
+                        prefix: "/downloads/tv".into(),
+                        field: "save_path".into(),
+                        fault: "no_rule".into(),
+                        reason: String::new(),
+                        torrents: 11,
+                    },
+                    MappingPrefixVm {
+                        prefix: format!("/dl/{HOSTILE}"),
+                        field: "content_path".into(),
+                        fault: "invalid".into(),
+                        reason: "path escapes".into(),
+                        torrents: 1,
+                    },
+                ],
+                more: 2,
+            }),
+        }];
+        w.read.over.lock().unwrap().dashboard = Some(d);
+    }
+    let body = page(&w, "/").await;
+    assert_markup_rules("/", &body);
+    for needle in [
+        "12 torrents cannot be mapped.",
+        "<code>/downloads/tv</code> (save path, 11 torrents): no mapping in REMOVARR_QBIT_PATH_MAP covers this path.",
+        "Add /downloads/tv=&#60;folder as seen by removarr&#62; to REMOVARR_QBIT_PATH_MAP",
+        "(content path, 1 torrent): removarr cannot use this path (path escapes).",
+        "+2 more paths not listed.",
+        "<code>/downloads/movies</code> → <code>completed:movies</code>",
+    ] {
+        assert!(body.contains(needle), "missing {needle:?}");
+    }
+    assert!(
+        body.contains(&esc(&format!("/dl/{HOSTILE}"))),
+        "prefix not escaped"
+    );
+    let (_, _, fr_body) = fetch(&w, "/", "fr", false).await;
+    for needle in [
+        "12 torrents ne peuvent pas être traduits.",
+        "<code>/downloads/tv</code> (dossier d&#39;enregistrement, 11 torrents) : aucune correspondance de REMOVARR_QBIT_PATH_MAP ne couvre ce chemin.",
+        "+2 autres chemins non affichés.",
+    ] {
+        assert!(fr_body.contains(needle), "missing {needle:?}");
+    }
+}
+
 // ---- hostile strings, both locales -------------------------------------------------------------
 
 #[tokio::test]
@@ -219,6 +305,7 @@ async fn hostile_strings_are_escaped_on_every_page_in_both_locales() {
             observed_at: NOW,
             observed_at_iso: HOSTILE.into(),
             current: false,
+            mapping: None,
         }];
         d.explanations = vec![ExplanationVm {
             code: "scan.none",
@@ -878,6 +965,7 @@ async fn dashboard_states_are_labelled_never_colour_only() {
         observed_at: NOW,
         observed_at_iso: "2023-11-14T22:13:20.000Z".into(),
         current: *k == "ok",
+        mapping: None,
     })
     .collect();
     d.space.potential_overlap_excluded_bytes = 10;
@@ -887,7 +975,6 @@ async fn dashboard_states_are_labelled_never_colour_only() {
         "state.stale",
         "state.incomplete",
         "urgency.red",
-        "reason.critical_issues",
         "severity.critical",
         "service.ok",
         "service.unavailable",
@@ -899,6 +986,11 @@ async fn dashboard_states_are_labelled_never_colour_only() {
     ] {
         assert!(body.contains(&en(k)), "{k}");
     }
+    // the urgency reason is counted, with its plural form ("1 critical issue", "2 critical issues")
+    assert!(body.contains(" critical issue"), "reason.critical_issues");
+    // a service that is not Ok unfolds into what to check
+    assert!(body.contains(&en("service.help.auth_rejected")));
+    assert!(body.contains(&en("service.help.mapping_errors")));
     // each badge carries a glyph reference AND text; the three urgency glyph shapes differ
     assert!(
         body.contains("#i-alert-octagon")

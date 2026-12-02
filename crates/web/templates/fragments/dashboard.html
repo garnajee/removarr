@@ -4,7 +4,7 @@
 <div class="card {{ v.urgency_class }}">
 <h2>{{ ctx.tr.t("dashboard.urgency") }}</h2>
 {% call c::badge(v.urgency_class, v.vm.urgency.icon, ctx.tr.t(v.vm.urgency.label_key)) %}
-{% if !v.reasons.is_empty() %}<ul>{% for r in v.reasons %}<li>{{ r.0 }}{% if let Some(n) = r.1 %} ({{ n }}){% endif %}</li>{% endfor %}</ul>{% endif %}
+{% if !v.reasons.is_empty() %}<ul>{% for r in v.reasons %}<li>{{ r.text }}{% if !r.links.is_empty() %}{{ ctx.tr.t("punct.colon") }}{% for l in r.links %}<a href="{{ l.0 }}">{{ l.1 }}</a>{% if let Some(n) = l.2 %} ({{ n }}){% endif %}{% if !loop.last %}, {% endif %}{% endfor %}{% endif %}</li>{% endfor %}</ul>{% endif %}
 </div>
 <div class="grid wide">
 <div class="card">
@@ -20,7 +20,7 @@
 </div>
 <div class="card">
 <h2>{{ ctx.tr.t("dashboard.space") }}</h2>
-<dl class="facts">
+<dl class="facts numbers">
 <dt>{{ ctx.tr.t("space.logical") }}</dt><dd>{{ v.logical }}</dd>
 <dt>{{ ctx.tr.t("space.allocated") }}</dt><dd>{{ v.allocated }}</dd>
 <dt>{{ ctx.tr.t("space.shared") }}</dt><dd>{{ v.shared }}</dd>
@@ -43,13 +43,24 @@
 {% if v.categories.is_empty() %}<p class="state">{{ ctx.tr.t("empty.no_scan") }}</p>{% endif %}
 <ul class="cards">
 {% for cat in v.categories %}<li class="card {{ cat.level }}"><a href="/issues/{{ cat.slug }}"><strong>{{ cat.label }}</strong></a>
-<p>{% call c::badge(cat.level, cat.icon, ctx.tr.t(cat.severity_key)) %} <span class="pill">{{ ctx.tn("unit.item", cat.count) }}</span> <span class="pill">{{ cat.size }}</span></p></li>
+<p>{% call c::badge(cat.level, cat.icon, ctx.tr.t(cat.severity_key)) %} <span class="pill">{{ ctx.tn("unit.item", cat.count) }}</span> <span class="pill">{{ cat.size }}</span>{% if cat.critical > 0 && cat.critical < cat.count %} <span class="pill">{{ ctx.tn("unit.critical_of", cat.critical) }}</span>{% endif %}</p></li>
 {% endfor %}
 </ul>
 <p><a href="/ignored">{{ ctx.tr.t("nav.ignored") }}</a>: {{ ctx.tn("unit.item", v.vm.ignored_issues) }}</p>
 <h2>{{ ctx.tr.t("dashboard.services") }}</h2>
 <ul class="cards">
-{% for sv in v.services %}<li class="card {{ sv.level }}"><strong>{{ sv.name }}</strong> {% call c::badge(sv.level, sv.icon, sv.state) %}{% if let Some(ver) = sv.version %} <span class="tag">{{ ver }}</span>{% endif %}
+{% for sv in v.services %}<li class="card {{ sv.level }}" id="service-{{ sv.name }}">{% if sv.problem %}<details class="service"><summary><strong>{{ sv.name }}</strong> {% call c::badge(sv.level, sv.icon, sv.state) %}</summary>
+{% if let Some(h) = sv.help %}<p>{{ h }}</p>{% endif %}
+{% if let Some(d) = sv.detail %}<p>{{ ctx.tr.t("service.detail") }}{{ ctx.tr.t("punct.colon") }}<code>{{ d }}</code></p>{% endif %}
+{% if let Some(m) = sv.mapping %}<p><strong>{{ m.summary }}</strong></p>
+{% if m.prefixes.is_empty() %}<p>{{ ctx.tr.t("service.mapping.rescan") }}</p>{% else %}<p>{{ ctx.tr.t("service.mapping.prefixes") }}</p>
+<ul class="mapping">{% for p in m.prefixes %}<li><code>{{ p.prefix }}</code> ({{ p.what }}){{ ctx.tr.t("punct.colon") }}{{ p.why }}<br>{{ p.fix }}</li>{% endfor %}</ul>{% endif %}
+{% if let Some(more) = m.more %}<p>{{ more }}</p>{% endif %}
+<p>{{ ctx.tr.t("service.mapping.configured") }}</p>
+{% if m.rules.is_empty() %}<p>{{ ctx.tr.t("service.mapping.none") }}</p>{% else %}<ul class="mapping">{% for r in m.rules %}<li><code>{{ r.0 }}</code> → <code>{{ r.1 }}</code></li>{% endfor %}</ul>{% endif %}
+{% endif %}
+<p>{% if let Some(l) = sv.issues_link %}<a href="{{ l.0 }}">{{ l.1 }}</a> · {% endif %}<a href="/logs">{{ ctx.tr.t("nav.logs") }}</a></p>
+</details>{% else %}<strong>{{ sv.name }}</strong> {% call c::badge(sv.level, sv.icon, sv.state) %}{% if let Some(ver) = sv.version %} <span class="tag">{{ ver }}</span>{% endif %}{% endif %}
 {% if !sv.current %}<p class="tag">{{ ctx.tr.t("dashboard.as_of_last_scan") }} <time datetime="{{ sv.observed_at }}">{{ sv.observed_at }}</time></p>{% endif %}</li>
 {% endfor %}
 </ul>

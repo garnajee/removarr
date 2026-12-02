@@ -933,6 +933,82 @@ fn unmapped_torrents_record_the_field_never_the_raw_path() {
     );
 }
 
+#[test]
+fn mapping_error_summary_groups_torrents_by_prefix_and_is_bounded() {
+    use removarr_domain::torrent::MappedPath;
+    use removarr_workflows::issues::{MAX_MAPPING_PREFIXES, mapping_error_prefixes};
+    let tor = |h: char| {
+        Tor::new(
+            h,
+            &completed(),
+            "uploading",
+            1.0,
+            "A.mkv",
+            &[("A.mkv", "A.mkv")],
+        )
+    };
+    let no_rule = |raw: &str| MappedPath::NoRule { raw: raw.into() };
+    let mut tors = vec![
+        // three torrents in /downloads/tv (save path and content both unmapped: counted once)
+        tor('0')
+            .save_path(no_rule("/downloads/tv"))
+            .raw_content(no_rule("/downloads/tv/A.mkv")),
+        tor('1').save_path(no_rule("/downloads/tv")),
+        tor('2')
+            .save_path(no_rule("/downloads/tv"))
+            .unmapped_files(),
+        // save path fine, content path invalid: grouped by its parent, with the reason
+        tor('3').raw_content(MappedPath::Invalid {
+            raw: "/data/../etc/Y.mkv".into(),
+            reason: "escape".into(),
+        }),
+        // declared external is information only
+        tor('4').raw_content(MappedPath::DeclaredExternal {
+            raw: "/ext/X.mkv".into(),
+        }),
+    ];
+    for (i, h) in "56789abcdef".chars().enumerate() {
+        tors.push(tor(h).save_path(no_rule(&format!("/p/{i:02}"))));
+    }
+    let snap = snapshot(5, tors);
+    let (rows, more) = mapping_error_prefixes(&snap);
+    assert_eq!(rows.len(), MAX_MAPPING_PREFIXES);
+    // 13 prefixes: /downloads/tv, /data/../etc and /p/00../p/10
+    assert_eq!(more, 3);
+    assert_eq!(rows[0].prefix, "/downloads/tv");
+    assert_eq!(rows[0].field, "save_path");
+    assert_eq!(rows[0].fault, "no_rule");
+    assert_eq!(rows[0].torrents, 3);
+    assert_eq!(rows[1].prefix, "/data/../etc");
+    assert_eq!(rows[1].field, "content_path");
+    assert_eq!(rows[1].fault, "invalid");
+    assert_eq!(rows[1].reason, "escape");
+    assert_eq!(rows[2].prefix, "/p/00");
+    assert!(rows.iter().all(|r| !r.prefix.starts_with("/ext")));
+    // each faulty torrent counts once: 3 + 1 + 8 kept of the 15
+    let total: u32 = rows.iter().map(|r| r.torrents).sum();
+    assert_eq!(total, 12);
+}
+
+#[test]
+fn mapping_error_summary_sanitizes_and_truncates() {
+    use removarr_domain::torrent::MappedPath;
+    use removarr_workflows::issues::mapping_error_prefixes;
+    let long = format!("/downloads/{}", "x".repeat(500));
+    let tors = vec![
+        Tor::new('a', &completed(), "uploading", 1.0, "A.mkv", &[])
+            .save_path(MappedPath::NoRule { raw: long }),
+        Tor::new('b', &completed(), "uploading", 1.0, "B.mkv", &[]).save_path(MappedPath::NoRule {
+            raw: "/dl/http://user:hunter2@host/x".into(),
+        }),
+    ];
+    let (rows, more) = mapping_error_prefixes(&snapshot(5, tors));
+    assert_eq!(more, 0);
+    assert!(rows.iter().all(|r| r.prefix.chars().count() <= 201));
+    assert!(rows.iter().any(|r| r.prefix.ends_with('\u{2026}')));
+    assert!(rows.iter().all(|r| !r.prefix.contains("hunter2")));
+}
+
 // ---------------------------------------------------------------- symlink
 
 #[test]

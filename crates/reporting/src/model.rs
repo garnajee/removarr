@@ -122,6 +122,29 @@ pub struct ServiceVm {
     pub observed_at_iso: String,
     /// False for a state recorded during the last scan: historical, not live.
     pub current: bool,
+    /// What a `mapping_errors` state is about; `None` for every other state.
+    pub mapping: Option<MappingErrorsVm>,
+}
+
+/// Torrents whose paths cannot be mapped, and where they point (bounded, sanitized).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MappingErrorsVm {
+    pub torrents: u32,
+    pub prefixes: Vec<MappingPrefixVm>,
+    /// Prefixes left out of `prefixes`.
+    pub more: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MappingPrefixVm {
+    /// The directory as qBittorrent reports it.
+    pub prefix: String,
+    /// `save_path`, `download_path`, `content_path` or `file`.
+    pub field: String,
+    /// `no_rule` or `invalid`.
+    pub fault: String,
+    pub reason: String,
+    pub torrents: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
