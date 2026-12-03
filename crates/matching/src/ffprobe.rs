@@ -114,26 +114,40 @@ impl FfprobeProbe {
             .acquire()
             .await
             .map_err(|_| PortError::new(ErrorClass::Internal, "ffprobe limiter closed"))?;
-        let mut child = Command::new(&self.settings.program)
-            .args(&args)
-            // The child never sees the process environment (REMOVARR secrets, tokens).
-            .env_clear()
-            .env("PATH", CHILD_PATH)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .map_err(|e| {
-                PortError::new(
-                    if e.kind() == std::io::ErrorKind::NotFound {
-                        ErrorClass::Config
-                    } else {
-                        ErrorClass::Unavailable
-                    },
-                    format!("cannot start ffprobe: {}", e.kind()),
-                )
-            })?;
+        let spawn = || {
+            Command::new(&self.settings.program)
+                .args(&args)
+                // The child never sees the process environment (REMOVARR secrets, tokens).
+                .env_clear()
+                .env("PATH", CHILD_PATH)
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .kill_on_drop(true)
+                .spawn()
+        };
+        // ETXTBSY: another process forked while the executable was open for writing (it was
+        // just written or replaced). Transient: retry twice after a short pause.
+        let mut started = spawn();
+        for pause_ms in [20, 100] {
+            match &started {
+                Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                    tokio::time::sleep(Duration::from_millis(pause_ms)).await;
+                    started = spawn();
+                }
+                _ => break,
+            }
+        }
+        let mut child = started.map_err(|e| {
+            PortError::new(
+                if e.kind() == std::io::ErrorKind::NotFound {
+                    ErrorClass::Config
+                } else {
+                    ErrorClass::Unavailable
+                },
+                format!("cannot start ffprobe: {}", e.kind()),
+            )
+        })?;
         let (Some(mut stdout), Some(mut stderr)) = (child.stdout.take(), child.stderr.take())
         else {
             return Err(PortError::new(

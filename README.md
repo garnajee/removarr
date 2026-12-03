@@ -287,7 +287,7 @@ Every folder must exist.
 Other overrides, in the same inventory:
 - other folders or mappings: `removarr_role_media_roots`, `removarr_role_*_path_map`;
 - no incomplete folder: `removarr_role_incomplete_root: ''`;
-- a pinned version: `removarr_role_docker_image_tag: '0.1.3'`;
+- a pinned version: `removarr_role_docker_image_tag: '0.1.4'`;
 - no Authelia: `removarr_role_traefik_sso_middleware: ''`;
 - any other variable: `removarr_role_docker_envs_custom`.
 
@@ -366,7 +366,7 @@ docker compose pull && docker compose up -d
 docker compose logs -f removarr
 ```
 
-In production, pin a version with `IMAGE_TAG=0.1.3` in `.env`. Database migrations run at startup.
+In production, pin a version with `IMAGE_TAG=0.1.4` in `.env`. Database migrations run at startup.
 
 ### Backup and rollback
 
