@@ -39,7 +39,7 @@ const TANGO: &str = "Tango.Movie.2007.1080p.WEB.x264-GRP";
 /// The parity tree. The temporary directory is removed on drop (permissions are restored first).
 #[derive(Debug)]
 pub struct ParityFixture {
-    _tmp: TempDir,
+    _tmp: Option<TempDir>,
     base: PathBuf,
 }
 
@@ -48,7 +48,25 @@ impl ParityFixture {
     pub fn build() -> io::Result<Self> {
         let tmp = tempfile::Builder::new().prefix("removarr-fx-").tempdir()?;
         let base = fs::canonicalize(tmp.path())?;
-        let fx = Self { _tmp: tmp, base };
+        let fx = Self {
+            _tmp: Some(tmp),
+            base,
+        };
+        fx.populate()?;
+        Ok(fx)
+    }
+
+    /// Builds the base fixture V1 in `dir` (created if needed, must be empty), which is kept
+    /// on drop. Used by the demo environment.
+    pub fn build_at(dir: &Path) -> io::Result<Self> {
+        fs::create_dir_all(dir)?;
+        if fs::read_dir(dir)?.next().is_some() {
+            return Err(io::Error::other("the fixture directory is not empty"));
+        }
+        let fx = Self {
+            _tmp: None,
+            base: fs::canonicalize(dir)?,
+        };
         fx.populate()?;
         Ok(fx)
     }

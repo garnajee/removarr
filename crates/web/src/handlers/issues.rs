@@ -13,13 +13,14 @@ use axum::response::Response;
 use axum_extra::extract::Form;
 use axum_extra::extract::FormRejection;
 use removarr_domain::ids::{IssueId, SubjectKey};
-use removarr_domain::issue::{IssueCategory, Severity};
+use removarr_domain::issue::{IssueCategory, Outcome, Severity};
 use removarr_domain::jobs::JobKind;
 use removarr_reporting::{IssueListVm, IssueQuery, IssueRowVm, IssueSort, IssueUnitKind};
 use removarr_workflows::plans::IssueAction;
 
 use super::{
-    Cmd, Ctx, bytes, category_key, parse_form, render, see_other_flash, severity_look, url_encode,
+    Cmd, Ctx, bytes, category_key, parse_form, render, see_other_flash, severity_look, snake,
+    url_encode,
 };
 use crate::error::WebError;
 use crate::forms::{
@@ -52,16 +53,103 @@ pub struct RowView {
     pub level: &'static str,
     pub icon: &'static str,
     pub severity_key: &'static str,
+    /// Translated labels of the blockers, "Blocked: a, b +N" (empty without blocker).
+    pub blocked_text: String,
     /// The evidence of this item is incomplete (or its completeness is unknown).
     pub incomplete: bool,
     /// True only on the explicit `select_all=1` render, for the rows of the current page.
     pub checked: bool,
+    /// What removarr suggests for this item.
+    pub advice: Advice,
 }
 
 #[derive(Debug, Clone)]
 pub struct ActionOption {
     pub value: &'static str,
     pub label: &'static str,
+    /// The action removarr suggests (marked in the list, never preselected).
+    pub recommended: bool,
+}
+
+/// What removarr suggests for one issue: an action, or none, and why (i18n keys).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Advice {
+    pub action: Option<IssueAction>,
+    /// Label key: the suggested action, `advice.review`, `advice.none` or `advice.blocked`.
+    pub label: &'static str,
+    /// Key of the one-sentence reason (for a blocked item, the glossary text of its blocker).
+    pub why: String,
+    /// A refusing blocker holds the item (the row then shows the blocker, not the advice).
+    pub blocked: bool,
+}
+
+/// The suggestion for an issue: a refusing blocker wins, then the outcome the classifier
+/// computed, then the usual action of the category. Advisory only: nothing is preselected.
+pub(crate) fn advice(category: IssueCategory, outcome: Outcome, blockers: &[String]) -> Advice {
+    use IssueCategory as C;
+    let none = |label, why: &str| Advice {
+        action: None,
+        label,
+        why: why.to_string(),
+        blocked: false,
+    };
+    let act = |a: IssueAction, why: &str| Advice {
+        action: Some(a),
+        label: action_key(a),
+        why: why.to_string(),
+        blocked: false,
+    };
+    // `ArrHardlinksDisabled` is a warning, not a refusal (domain `has_refusal`).
+    if let Some(b) = blockers
+        .iter()
+        .find(|b| b.split(':').next() != Some("ArrHardlinksDisabled"))
+    {
+        return Advice {
+            action: None,
+            label: "advice.blocked",
+            why: format!("help.blocker.{}", snake(b)),
+            blocked: true,
+        };
+    }
+    match outcome {
+        Outcome::KeepSample => return none("advice.none", "advice.why.keep_sample"),
+        Outcome::Consolidate if IssueAction::Consolidate.accepts(category) => {
+            return act(IssueAction::Consolidate, "advice.why.consolidate");
+        }
+        Outcome::DeleteReplaced if IssueAction::DeleteReplaced.accepts(category) => {
+            return act(IssueAction::DeleteReplaced, "advice.why.delete_replaced");
+        }
+        _ => {}
+    }
+    match category {
+        C::IncompleteStalled => act(IssueAction::CleanupStalled, "advice.why.cleanup_stalled"),
+        C::IncompleteOrphan | C::OrphanCompleted => {
+            act(IssueAction::Delete, "advice.why.delete_orphan")
+        }
+        C::Junk => act(IssueAction::Delete, "advice.why.delete_junk"),
+        C::Duplicate => act(IssueAction::Consolidate, "advice.why.consolidate"),
+        C::Permission => act(IssueAction::FixMode, "advice.why.fix_mode"),
+        C::ArrQueue => act(IssueAction::RemoveQueueItem, "advice.why.remove_queue_item"),
+        C::HardlinkMissing => none("advice.review", "advice.why.hardlink_manual"),
+        C::TorrentMissingFiles => none("advice.review", "advice.why.torrent_missing_files"),
+        C::UnmappedTorrent => none("advice.review", "advice.why.unmapped_torrent"),
+        C::MediaWithoutSource => none("advice.none", "advice.why.media_without_source"),
+        C::TorrentProtected => none("advice.none", "advice.why.torrent_protected"),
+        C::Symlink => none("advice.none", "advice.why.symlink"),
+    }
+}
+
+/// Label key of an issue action.
+pub(crate) fn action_key(a: IssueAction) -> &'static str {
+    match a {
+        IssueAction::Consolidate => "action.consolidate",
+        IssueAction::Delete => "action.delete",
+        IssueAction::DeleteReplaced => "action.delete_replaced",
+        IssueAction::CleanupStalled => "action.cleanup_stalled",
+        IssueAction::FixMode => "action.fix_mode",
+        IssueAction::ReplaceRelease { .. } => "action.replace_release",
+        IssueAction::RemoveQueueItem => "action.remove_queue_item",
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -80,6 +168,14 @@ pub struct ListView {
     pub kind: &'static str,
     pub hide_recent: bool,
     pub hide_recent_days: u32,
+    /// Base URL of this list (`/issues/{category}` or `/ignored`), for the in-place HTMX loads.
+    pub base: String,
+    /// The action most rows of this page are advised (`None`: no row has an action).
+    pub page_advice: Option<&'static str>,
+    /// Rows of this page whose advice is `page_advice`.
+    pub page_advice_count: usize,
+    /// Shown when no row of this page has an advised action: the advice of the first row.
+    pub page_fallback: Option<Advice>,
     pub snapshot_at: Option<String>,
     pub actions: Vec<ActionOption>,
     pub prev_url: Option<String>,
@@ -255,32 +351,59 @@ fn severity(s: Severity) -> &'static str {
     }
 }
 
-/// Every issue action that applies to `category`, as form options.
-pub(crate) fn actions_for(ctx: &Ctx, category: IssueCategory) -> Vec<ActionOption> {
+/// Every issue action that applies to `category`, as form options; `recommended` (an action
+/// value) is marked, never preselected.
+pub(crate) fn actions_for(
+    ctx: &Ctx,
+    category: IssueCategory,
+    recommended: Option<&str>,
+) -> Vec<ActionOption> {
     let all = [
-        (IssueAction::Consolidate, "action.consolidate"),
-        (IssueAction::Delete, "action.delete"),
-        (IssueAction::DeleteReplaced, "action.delete_replaced"),
-        (IssueAction::CleanupStalled, "action.cleanup_stalled"),
-        (IssueAction::FixMode, "action.fix_mode"),
-        (
-            IssueAction::ReplaceRelease {
-                delete_old_media: false,
-            },
-            "action.replace_release",
-        ),
-        (IssueAction::RemoveQueueItem, "action.remove_queue_item"),
+        IssueAction::Consolidate,
+        IssueAction::Delete,
+        IssueAction::DeleteReplaced,
+        IssueAction::CleanupStalled,
+        IssueAction::FixMode,
+        IssueAction::ReplaceRelease {
+            delete_old_media: false,
+        },
+        IssueAction::RemoveQueueItem,
     ];
     all.into_iter()
-        .filter(|(a, _)| a.accepts(category))
-        .map(|(a, k)| ActionOption {
+        .filter(|a| a.accepts(category))
+        .map(|a| ActionOption {
             value: forms::action_value(a),
-            label: ctx.tr.t(k),
+            label: ctx.tr.t(action_key(a)),
+            recommended: recommended == Some(forms::action_value(a)),
         })
         .collect()
 }
 
-fn row_view(r: &IssueRowVm, now_ms: i64) -> RowView {
+/// "Blocked: a, b +N" with the translated blocker labels (empty without blocker).
+fn blocked_text(ctx: &Ctx, blockers: &[String]) -> String {
+    if blockers.is_empty() {
+        return String::new();
+    }
+    let mut labels: Vec<String> = Vec::new();
+    for b in blockers {
+        let l = ctx.coded("blocker", b);
+        if !labels.contains(&l) {
+            labels.push(l);
+        }
+    }
+    let mut list = labels
+        .iter()
+        .take(2)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(", ");
+    if labels.len() > 2 {
+        list.push_str(&format!(" +{}", labels.len() - 2));
+    }
+    ctx.tr.fmt("issues.blocked_by", &[("list", &list)])
+}
+
+fn row_view(ctx: &Ctx, r: &IssueRowVm, now_ms: i64) -> RowView {
     let sev = severity(r.severity);
     let (level, icon, severity_key) = severity_look(sev);
     RowView {
@@ -304,8 +427,10 @@ fn row_view(r: &IssueRowVm, now_ms: i64) -> RowView {
         level,
         icon,
         severity_key,
+        blocked_text: blocked_text(ctx, &r.blockers),
         incomplete: r.completeness.state != "complete",
         checked: false,
+        advice: advice(r.category, r.outcome, &r.blockers),
     }
 }
 
@@ -318,6 +443,9 @@ fn page_url(base: &str, q: &ListQuery, page: u32, select_all: bool) -> String {
         kind_str(q.kind),
         u8::from(q.hide_recent)
     );
+    if let Some(d) = q.recent_days {
+        url.push_str(&format!("&recent_days={d}"));
+    }
     if let Some(s) = &q.q {
         url.push_str("&q=");
         url.push_str(&url_encode(s));
@@ -422,8 +550,23 @@ fn build_list(
 ) -> ListView {
     let ignored_mode = category.is_none();
     let now = s.clock.now().as_millis();
-    let days = s.settings.hide_recent_days;
-    let mut rows: Vec<RowView> = listing.rows.iter().map(|r| row_view(r, now)).collect();
+    let days = q.recent_days.unwrap_or(s.settings.hide_recent_days);
+    let mut rows: Vec<RowView> = listing.rows.iter().map(|r| row_view(ctx, r, now)).collect();
+    // The page suggestion: the action most rows of this page are advised (ties: first seen).
+    let mut tally: Vec<(&'static str, usize)> = Vec::new();
+    for a in rows.iter().filter_map(|r| r.advice.action) {
+        let v = forms::action_value(a);
+        match tally.iter_mut().find(|(x, _)| *x == v) {
+            Some((_, n)) => *n += 1,
+            None => tally.push((v, 1)),
+        }
+    }
+    let best = tally
+        .iter()
+        .fold(None::<(&'static str, usize)>, |b, &(v, n)| match b {
+            Some((_, m)) if m >= n => b,
+            _ => Some((v, n)),
+        });
     let total = usize::try_from(listing.total_count).unwrap_or(usize::MAX);
     let total_bytes = listing.total_logical_bytes;
     let pages =
@@ -454,6 +597,7 @@ fn build_list(
     } else {
         Some("empty.category")
     };
+    let page_fallback = rows.first().map(|r| r.advice.clone());
     let size = bytes(total_bytes);
     let sel_text = if select_all {
         ctx.tr.fmt(
@@ -477,8 +621,14 @@ fn build_list(
         kind: kind_str(q.kind),
         hide_recent: q.hide_recent,
         hide_recent_days: days,
+        base: base.clone(),
+        page_advice: best.map(|(v, _)| v),
+        page_advice_count: best.map_or(0, |(_, n)| n),
+        page_fallback,
         snapshot_at: listing.session_finished_at_iso.clone(),
-        actions: category.map(|c| actions_for(ctx, c)).unwrap_or_default(),
+        actions: category
+            .map(|c| actions_for(ctx, c, best.map(|(v, _)| v)))
+            .unwrap_or_default(),
         prev_url: (q.page > 1).then(|| page_url(&base, q, q.page - 1, false)),
         next_url: (q.page < pages).then(|| page_url(&base, q, q.page + 1, false)),
         ignored_mode,
@@ -519,7 +669,7 @@ async fn list_response(
     q: &ListQuery,
     select_all: bool,
 ) -> Result<Response, WebError> {
-    let days = s.settings.hide_recent_days;
+    let days = q.recent_days.unwrap_or(s.settings.hide_recent_days);
     let min_age = (q.hide_recent && days > 0).then_some(days);
     let listing = s
         .read
@@ -602,10 +752,11 @@ pub async fn detail(
         .paths
         .first()
         .map_or_else(Vec::new, |dir| annex_tree(dir, &row.annexes));
+    let rv = row_view(&ctx, &row, s.clock.now().as_millis());
     let view = DetailView {
-        view: row_view(&row, s.clock.now().as_millis()),
+        actions: actions_for(&ctx, category, rv.advice.action.map(forms::action_value)),
+        view: rv,
         category_label: ctx.tr.t(category_key(category)),
-        actions: actions_for(&ctx, category),
         outcome: format!("{:?}", row.outcome),
         first_seen: row.first_seen_at_iso.clone(),
         potential: bytes(row.potential_bytes),

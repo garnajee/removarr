@@ -100,12 +100,20 @@ fn assert_markup_rules(uri: &str, body: &str) {
         !body.contains(SECRET_PATH) && !body.contains(SECRET_KEY),
         "{uri}"
     );
-    // HTMX is only used for the read-only selection total and the job progress poll.
+    // HTMX is only used for the read-only selection total, the job progress poll and in-place
+    // loads of display pages (issue lists, glossary search); every hx-get is a page route.
     for chunk in body.split("hx-post=\"").skip(1) {
         assert!(chunk.starts_with("/issues/selection-summary\""), "{uri}");
     }
     for chunk in body.split("hx-get=\"").skip(1) {
-        assert!(chunk.contains("/progress\""), "{uri}");
+        let target = chunk.split('"').next().unwrap_or_default();
+        assert!(
+            target.ends_with("/progress")
+                || target.starts_with("/issues/")
+                || target.starts_with("/ignored")
+                || target.starts_with("/help"),
+            "{uri}: hx-get {target}"
+        );
     }
 }
 
@@ -465,6 +473,25 @@ fn every_key_used_by_a_template_exists_in_both_locales() {
 fn keys_built_in_rust_and_domain_codes_have_translations() {
     let (en, fr) = (json_en(), json_fr());
     let mut keys: Vec<String> = FLASH_CODES.iter().map(|(_, k)| (*k).to_string()).collect();
+    keys.extend(crate::handlers::help::keys());
+    for c in IssueCategory::ALL {
+        for o in [
+            Outcome::Consolidate,
+            Outcome::DeleteReplaced,
+            Outcome::KeepManual,
+            Outcome::KeepSample,
+        ] {
+            for b in [
+                vec![],
+                vec!["Recent".to_string()],
+                vec!["Sample".to_string()],
+            ] {
+                let a = crate::handlers::issues::advice(c, o, &b);
+                keys.push(a.label.to_string());
+                keys.push(a.why.to_string());
+            }
+        }
+    }
     for sev in ["critical", "warning", "info"] {
         keys.push(severity_look(sev).2.to_string());
     }
@@ -762,7 +789,7 @@ async fn list_shows_columns_totals_markers_and_filters() {
         .split("</form>")
         .next()
         .unwrap();
-    for name in ["q", "kind", "sort", "dir", "hide_recent", "per_page"] {
+    for name in ["q", "kind", "sort", "dir", "recent_days", "per_page"] {
         assert!(form.contains(&format!("name=\"{name}\"")), "{name}");
     }
     let bar = page(&w, "/issues/junk?hide_recent=0").await;
@@ -1552,4 +1579,100 @@ async fn critical_flows_work_as_plain_forms_without_javascript() {
     assert!(b.contains("<html") && b.contains(&en("issues.selection_readonly")));
     // GET never executes anything.
     assert_eq!(w.mutations(), 1, "only the plan creation above");
+}
+
+// ---- advice, labels, recent threshold, glossary ------------------------------------------------
+
+#[tokio::test]
+async fn rows_and_detail_show_the_advice_and_name_their_blockers() {
+    let w = World::new(Arc::new(AllowGuard));
+    {
+        let mut o = w.read.over.lock().unwrap();
+        let free = row(ID_A, "Alpha.nfo", IssueCategory::Junk, false);
+        let mut blocked = row(ID_B, "Beta.nfo", IssueCategory::Junk, false);
+        blocked.blockers = vec!["Sample".into(), "Recent".into(), "Ignored".into()];
+        o.rows = Some(vec![free, blocked]);
+    }
+    let list = page(&w, "/issues/junk?hide_recent=0").await;
+    // the junk row is advised "Delete"; the option is marked, never preselected
+    assert!(list.contains(&format!("{} {}", en("advice.short"), en("action.delete"))));
+    assert!(list.contains(&format!("{} {}", en("action.delete"), en("advice.option"))));
+    assert!(list.contains("<option value=\"\" selected disabled>"));
+    assert!(list.contains(&en("advice.page")) && list.contains("1 of 2 items"));
+    // blockers are named, not only counted
+    let named = Tr::new(Locale::En).fmt(
+        "issues.blocked_by",
+        &[(
+            "list",
+            &format!(
+                "{}, {} +1",
+                Tr::new(Locale::En).t("blocker.sample"),
+                Tr::new(Locale::En).t("blocker.recent")
+            ),
+        )],
+    );
+    assert!(list.contains(&esc(&named)), "{list}");
+    // the legend explains every label and links to the glossary
+    assert!(list.contains(&en("legend.title")) && list.contains("href=\"/help#s-levels\""));
+    // the actions come before the rows
+    assert!(list.find("id=\"sel-action\"").unwrap() < list.find("class=\"irows\"").unwrap());
+    // select-all and paging load in place (no page reload) and still work as plain links
+    assert!(list.contains("hx-get=\"/issues/junk?") && list.contains("hx-target=\"#list-region\""));
+    assert!(list.contains("hx-history=\"false\""));
+    let d = page(&w, &format!("/issues/junk/{ID_A}")).await;
+    assert!(d.contains(&en("advice.title")) && d.contains(&en("advice.why.delete_junk")));
+    assert!(d.contains(&en("issues.inodes_help")));
+    // a blocked item is advised to wait, with the glossary text of its first blocker
+    let d = page(&w, &format!("/issues/junk/{ID_B}")).await;
+    assert!(d.contains(&en("advice.blocked")) && d.contains(&en("help.blocker.sample")));
+}
+
+#[tokio::test]
+async fn recent_threshold_is_chosen_in_the_filter() {
+    let w = World::new(Arc::new(AllowGuard));
+    {
+        let mut o = w.read.over.lock().unwrap();
+        let mut fresh = row(ID_A, "Fresh.nfo", IssueCategory::Junk, false);
+        fresh.age_basis = NOW - 3 * DAY;
+        o.rows = Some(vec![fresh]);
+        o.finished = Some(Some("2023-11-14T22:13:20.000Z".into()));
+    }
+    // default threshold (2 days): the 3-day-old item is shown
+    assert!(page(&w, "/issues/junk").await.contains("Fresh.nfo"));
+    let hidden = page(&w, "/issues/junk?recent_days=5").await;
+    assert!(!hidden.contains("Fresh.nfo") && hidden.contains("name=\"recent_days\""));
+    assert!(
+        hidden.contains("value=\"5\""),
+        "the chosen value stays in the field"
+    );
+    assert!(
+        page(&w, "/issues/junk?recent_days=0")
+            .await
+            .contains("Fresh.nfo")
+    );
+    for bad in ["366", "-1", "x"] {
+        let (s, ..) = fetch(&w, &format!("/issues/junk?recent_days={bad}"), "en", false).await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
+    }
+}
+
+#[tokio::test]
+async fn glossary_lists_every_term_and_filters_ignoring_case_and_accents() {
+    let w = World::new(Arc::new(AllowGuard));
+    let all = page(&w, "/help").await;
+    for k in crate::handlers::help::keys() {
+        assert!(all.contains(&en(&k)), "{k}");
+    }
+    assert!(all.contains("href=\"/help\" aria-current=\"page\""));
+    let some = page(&w, "/help?q=HARDLINK").await;
+    assert!(some.contains(&en("help.def.hardlink")) && !some.contains(&en("help.def.scan")));
+    // French, upper case, no accent: still matches "récent"
+    let (_, _, fr_body) = fetch(&w, "/help?q=RECENT", "fr", false).await;
+    assert!(fr_body.contains(&fr("help.blocker.recent")));
+    assert!(!fr_body.contains(&fr("help.def.scan")));
+    let none = page(&w, "/help?q=zzqqxx").await;
+    assert!(none.contains(&en("help.no_match")));
+    // the live search swaps only the results
+    let (_, _, frag) = fetch(&w, "/help?q=inode", "en", true).await;
+    assert!(frag.contains("id=\"help-results\"") && !frag.contains("<html"));
 }

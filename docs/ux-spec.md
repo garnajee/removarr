@@ -700,7 +700,7 @@ Accessible names (`aria-label`, `title`, visually hidden text, `alt`, `<title>`,
 All of `action.*`, `auto.*`, `category.*`, `command.*`, `confirm.*`, `dashboard.*`, `error.*`, `history.*`, `issues.*`, `jobs.*`, `locale.*`,
 `login.*`, `logs.level`, `mode.*`, `nav.*`, `plan.*`, `reason.*`, `recovery.*`, `series.*`, `service.*`, `space.*`, `stats.*`, `urgency.*` keep
 their current meaning. Mapping of existing keys to UI elements: `nav.main` nav label; `nav.issues|dashboard|history|logs|stats|ignored|jobs|auto`
-entries; `command.selection_total` selection total label; `issues.hide_recent`, `issues.kind.*`, `issues.sort`, `issues.dir`, `issues.search`, `issues.refresh`,
+entries; `command.selection_total` selection total label; `issues.recent_days`, `issues.kind.*`, `issues.sort`, `issues.dir`, `issues.search`, `issues.refresh`,
 `issues.select`, `issues.selection`, `issues.truncated`, `issues.next|prev|pages`, `issues.snapshot_of`, `issues.selection_unknown`, `issues.total`
 list controls; `issues.col.*` sort/column labels; `issues.evidence|completeness|inodes|paths|first_seen|dated` detail; `plan.*` and `confirm.*` per section 6;
 `mode.dry_run_banner` banner; `error.reference` correlation id.

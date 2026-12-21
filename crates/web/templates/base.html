@@ -42,6 +42,7 @@
 <li><a href="/auto"{% if ctx.on("/auto", false) %} aria-current="page"{% endif %}>{{ ctx.tr.t("nav.auto") }}</a></li>
 <li><a href="/stats"{% if ctx.on("/stats", false) %} aria-current="page"{% endif %}>{{ ctx.tr.t("nav.stats") }}</a></li>
 <li><a href="/logs"{% if ctx.on("/logs", false) %} aria-current="page"{% endif %}>{{ ctx.tr.t("nav.logs") }}</a></li>
+<li><a href="/help"{% if ctx.on("/help", false) %} aria-current="page"{% endif %}>{{ ctx.tr.t("nav.help") }}</a></li>
 </ul>
 <form method="post" action="/locale">
 <input type="hidden" name="csrf_token" value="{{ ctx.chrome.csrf }}">

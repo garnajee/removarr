@@ -190,6 +190,15 @@ impl FakeQbit {
     /// Panics when loopback sockets are unavailable (test environment failure).
     #[allow(clippy::expect_used)]
     pub async fn spawn(version: &str) -> Self {
+        Self::spawn_at(version, "127.0.0.1:0").await
+    }
+
+    /// Same, listening on `addr` (the demo environment binds fixed ports on all interfaces).
+    ///
+    /// # Panics
+    /// Panics when `addr` cannot be bound.
+    #[allow(clippy::expect_used)]
+    pub async fn spawn_at(version: &str, addr: &str) -> Self {
         let state: Shared = Arc::new(Mutex::new(FakeState {
             version: version.to_string(),
             login: LoginMode::Ok200,
@@ -204,9 +213,7 @@ impl FakeQbit {
             aborted: Vec::new(),
             recheck: RecheckScript::default(),
         }));
-        let listener = TcpListener::bind("127.0.0.1:0")
-            .await
-            .expect("bind loopback");
+        let listener = TcpListener::bind(addr).await.expect("bind");
         let addr = listener.local_addr().expect("local addr");
         let app = Router::new().fallback(handle).with_state(state.clone());
         let task = tokio::spawn(async move {

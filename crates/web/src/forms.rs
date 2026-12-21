@@ -19,6 +19,8 @@ pub const MAX_SELECTION: usize = 2000;
 pub const DEFAULT_PER_PAGE: u32 = 50;
 pub const MAX_PER_PAGE: u32 = 200;
 pub const MAX_PAGE: u32 = 10_000;
+/// Upper bound of the "hide recent" threshold, as `REMOVARR_HIDE_RECENT_DAYS`.
+pub const MAX_RECENT_DAYS: u32 = 365;
 pub const MAX_SEARCH_CHARS: usize = 200;
 pub const MAX_REASON_CHARS: usize = 500;
 pub const MAX_SUBJECT_CHARS: usize = 2048;
@@ -234,6 +236,8 @@ pub struct ListQueryRaw {
     pub sort: Option<String>,
     pub dir: Option<String>,
     pub hide_recent: Option<String>,
+    /// Threshold of "hide recent" in days (0 shows everything); default: the configured one.
+    pub recent_days: Option<String>,
     pub kind: Option<String>,
     pub page: Option<String>,
     pub per_page: Option<String>,
@@ -246,6 +250,8 @@ pub struct ListQuery {
     pub sort: SortKey,
     pub desc: bool,
     pub hide_recent: bool,
+    /// Chosen threshold of "hide recent" (`None`: the configured default).
+    pub recent_days: Option<u32>,
     pub kind: KindFilter,
     pub page: u32,
     pub per_page: u32,
@@ -286,15 +292,21 @@ impl ListQueryRaw {
             Some("file") => KindFilter::File,
             Some(_) => return Err(WebError::invalid("kind", "use all, folder or file")),
         };
-        let hide_recent = match self.hide_recent.as_deref() {
-            None => hide_recent_default,
-            v => flag(v, "hide_recent")?,
+        let recent_days = match self.recent_days.as_deref().map(str::trim) {
+            None | Some("") => None,
+            v => Some(bounded(v, "recent_days", 0, 0, MAX_RECENT_DAYS)?),
+        };
+        let hide_recent = match (recent_days, self.hide_recent.as_deref()) {
+            (Some(d), _) => d > 0,
+            (None, None) => hide_recent_default,
+            (None, v) => flag(v, "hide_recent")?,
         };
         Ok(ListQuery {
             q: text(self.q.as_deref(), "q", MAX_SEARCH_CHARS)?,
             sort,
             desc,
             hide_recent,
+            recent_days,
             kind,
             page: bounded(self.page.as_deref(), "page", 1, 1, MAX_PAGE)?,
             per_page: bounded(

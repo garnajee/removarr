@@ -110,7 +110,7 @@ fn panic_response(_: Box<dyn std::any::Any + Send + 'static>) -> Response {
 
 /// The application router.
 pub fn build(state: AppState) -> Router {
-    use handlers::{dashboard, issues, jobs, login, media, ops, plans, reports};
+    use handlers::{dashboard, help, issues, jobs, login, media, ops, plans, reports};
 
     let login_routes = state
         .guard
@@ -138,6 +138,7 @@ pub fn build(state: AppState) -> Router {
         .route("/history", get(reports::history))
         .route("/stats", get(reports::stats))
         .route("/logs", get(reports::logs))
+        .route("/help", get(help::show))
         .route("/export/{session}/{format}", get(reports::export))
         .route_layer(middleware::from_fn_with_state(state.clone(), page_guard));
 

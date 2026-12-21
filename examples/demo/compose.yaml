@@ -1,0 +1,74 @@
+# removarr demo: removarr against a synthetic library and fake qBittorrent, Radarr, Sonarr and
+# Jellyfin. Nothing real is touched; every credential below is a public test value.
+#
+#   docker compose -f examples/demo/compose.yaml up -d --build
+#   open http://localhost:8012   (user: admin, password: demo), then "Scan now"
+#
+# After a code change: the same `up -d --build` (incremental, cached).
+# Fresh start (new tree, empty database): docker compose -f examples/demo/compose.yaml down -v
+
+name: removarr-demo
+
+services:
+  fakes:
+    build:
+      context: ../..
+      dockerfile: examples/demo/Dockerfile
+    image: removarr-demo:local
+    command: ["removarr-demo", "/demo"]
+    user: "1000:1000"
+    init: true
+    volumes:
+      - demo-data:/demo
+    healthcheck:
+      test: ["CMD", "test", "-f", "/demo/ready"]
+      interval: 2s
+      retries: 30
+
+  removarr:
+    image: removarr-demo:local
+    pull_policy: never
+    command: ["removarr", "serve"]
+    depends_on:
+      fakes:
+        condition: service_healthy
+    user: "1000:1000"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "127.0.0.1:8012:8080"
+    volumes:
+      - demo-data:/demo
+      - demo-config:/config
+    environment:
+      # Password "demo". `$$` is a literal `$` in this file.
+      REMOVARR_PASSWORD_HASH: "$$argon2id$$v=19$$m=19456,t=2,p=1$$RkFgUTpNvbDKfEsGH/HzlA$$d2ci/amxsjMrvbKkxo0xZQe7L4VdMz1vi+aZGWHN4iI"
+      REMOVARR_SESSION_KEY: "demo-session-key-not-secret-0123456789abcdef0123456789abcdef0123456789abcdef"
+      REMOVARR_COOKIE_SECURE: "false"
+      REMOVARR_DRY_RUN: ${DEMO_DRY_RUN:-true}
+      REMOVARR_COMPLETED_ROOT: /demo/tree/completed
+      REMOVARR_INCOMPLETE_ROOT: /demo/tree/incomplete
+      REMOVARR_MEDIA_ROOTS: /demo/tree/medias
+      REMOVARR_VIDEO_EXTENSIONS: .mkv
+      REMOVARR_SCAN_INTERVAL_MINUTES: "0"
+      REMOVARR_QBIT_URL: http://fakes:8081
+      REMOVARR_QBIT_USERNAME: admin
+      REMOVARR_QBIT_PASSWORD: s3cret-fake-pass
+      REMOVARR_QBIT_PATH_MAP: /data/completed=/demo/tree/completed,/data/incomplete=/demo/tree/incomplete
+      REMOVARR_RADARR_URL: http://fakes:7878
+      REMOVARR_RADARR_API_KEY: fake-arr-api-key-0123456789abcdef
+      REMOVARR_RADARR_PATH_MAP: /media=/demo/tree/medias
+      REMOVARR_SONARR_URL: http://fakes:8989
+      REMOVARR_SONARR_API_KEY: fake-arr-api-key-0123456789abcdef
+      REMOVARR_SONARR_PATH_MAP: /media=/demo/tree/medias
+      REMOVARR_JELLYFIN_URL: http://fakes:8096
+      REMOVARR_JELLYFIN_API_KEY: fake-jellyfin-token-0000
+      REMOVARR_JELLYFIN_PATH_MAP: /media=/demo/tree/medias
+
+volumes:
+  demo-data:
+  demo-config:

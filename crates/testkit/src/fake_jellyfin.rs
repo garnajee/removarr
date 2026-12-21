@@ -79,6 +79,15 @@ impl FakeJellyfin {
     /// Panics when no loopback port can be bound (test environment failure).
     #[allow(clippy::expect_used)]
     pub async fn start() -> Self {
+        Self::start_at("127.0.0.1:0").await
+    }
+
+    /// Same, listening on `addr` (the demo environment binds fixed ports on all interfaces).
+    ///
+    /// # Panics
+    /// Panics when `addr` cannot be bound.
+    #[allow(clippy::expect_used)]
+    pub async fn start_at(addr: &str) -> Self {
         let inner = Arc::new(Mutex::new(Inner {
             items: Vec::new(),
             libraries: Vec::new(),
@@ -98,9 +107,7 @@ impl FakeJellyfin {
             .route("/Library/Refresh", post(refresh_library))
             .route("/Items/{id}/Refresh", post(refresh_item))
             .with_state(inner.clone());
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-            .await
-            .expect("bind loopback");
+        let listener = tokio::net::TcpListener::bind(addr).await.expect("bind");
         let addr = listener.local_addr().expect("local addr");
         let task = tokio::spawn(async move {
             let _ = axum::serve(listener, app).await;

@@ -287,7 +287,7 @@ Every folder must exist.
 Other overrides, in the same inventory:
 - other folders or mappings: `removarr_role_media_roots`, `removarr_role_*_path_map`;
 - no incomplete folder: `removarr_role_incomplete_root: ''`;
-- a pinned version: `removarr_role_docker_image_tag: '0.1.4'`;
+- a pinned version: `removarr_role_docker_image_tag: '0.1.5'`;
 - no Authelia: `removarr_role_traefik_sso_middleware: ''`;
 - any other variable: `removarr_role_docker_envs_custom`.
 
@@ -366,7 +366,7 @@ docker compose pull && docker compose up -d
 docker compose logs -f removarr
 ```
 
-In production, pin a version with `IMAGE_TAG=0.1.4` in `.env`. Database migrations run at startup.
+In production, pin a version with `IMAGE_TAG=0.1.5` in `.env`. Database migrations run at startup.
 
 ### Backup and rollback
 
@@ -412,6 +412,16 @@ cargo build --release -p removarr     # binary: target/release/removarr
 
 Run locally with `removarr serve`. Set `REMOVARR_DATA_DIR` and the roots for a local run. Details and crate rules:
 [`docs/development.md`](docs/development.md).
+
+**Demo environment.** Try the interface on synthetic data, with fake qBittorrent, Sonarr, Radarr and Jellyfin. Nothing
+real is touched:
+
+```sh
+docker compose -f examples/demo/compose.yaml up -d --build
+```
+
+Open `http://localhost:8012`, sign in as `admin` / `demo`, then click **Scan now**. After a code change, run the same
+command again (cached rebuild). `docker compose -f examples/demo/compose.yaml down -v` resets the data and the database.
 
 Optional checks:
 - Performance budgets, after a release build:

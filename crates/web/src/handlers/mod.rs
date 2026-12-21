@@ -3,6 +3,7 @@
 //! only read; command handlers (`POST`) require the command grant of the guard middleware.
 
 pub mod dashboard;
+pub mod help;
 pub mod issues;
 pub mod jobs;
 pub mod login;

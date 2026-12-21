@@ -1,0 +1,18 @@
+<section id="help" aria-labelledby="help-title">
+<h1 id="help-title" tabindex="-1">{{ ctx.tr.t("help.title") }}</h1>
+<p>{{ ctx.tr.t("help.intro") }}</p>
+<form method="get" action="/help" role="search" aria-label="{{ ctx.tr.t("help.search") }}" hx-get="/help" hx-target="#help-results" hx-select="#help-results" hx-swap="outerHTML">
+<div class="row">
+<div class="field"><label for="h-q">{{ ctx.tr.t("help.search") }}</label><input id="h-q" type="search" name="q" value="{{ v.q }}" maxlength="200" autocomplete="off" hx-get="/help" hx-trigger="input changed delay:200ms" hx-target="#help-results" hx-select="#help-results" hx-swap="outerHTML"></div>
+<button type="submit">{{ ctx.tr.t("help.search_button") }}</button>
+</div>
+</form>
+<div id="help-results">
+<p class="strip" role="status">{{ ctx.nm("help.count", v.count, v.total) }}</p>
+{% if v.count == 0 %}<p class="state">{{ ctx.tr.t("help.no_match") }}</p>{% endif %}
+<ul class="help-toc">{% for s in v.sections %}<li><a href="#s-{{ s.id }}">{{ s.title }}</a> <span class="tag">{{ s.entries.len() }}</span></li>{% endfor %}</ul>
+{% for s in v.sections %}<h2 id="s-{{ s.id }}">{{ s.title }}</h2>
+<dl class="help-list">{% for e in s.entries %}<dt id="t-{{ e.id }}">{{ e.term }}</dt><dd>{{ e.def }}</dd>{% endfor %}</dl>
+{% endfor %}
+</div>
+</section>

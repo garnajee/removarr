@@ -1,8 +1,8 @@
 {% import "components.html" as c %}
-<section id="list-region" aria-labelledby="list-heading">
+<section id="list-region" aria-labelledby="list-heading" hx-history="false">
 <h1 id="list-heading" tabindex="-1">{{ v.title }}</h1>
 {% if let Some(t) = v.snapshot_at %}<p class="muted">{{ ctx.tr.t("issues.snapshot_of") }} <time datetime="{{ t }}">{{ t }}</time></p>{% endif %}
-<form method="get" role="search" aria-label="{{ ctx.tr.t("issues.filters") }}">
+<form method="get" action="{{ v.base }}" role="search" aria-label="{{ ctx.tr.t("issues.filters") }}" hx-get="{{ v.base }}" hx-target="#list-region" hx-swap="outerHTML" hx-push-url="true">
 <input type="hidden" name="per_page" value="{{ v.per_page }}">
 <div class="row">
 <div class="field"><label for="f-q">{{ ctx.tr.t("issues.search") }}</label><input id="f-q" type="search" name="q" value="{{ v.q }}" maxlength="200" autocomplete="off"></div>
@@ -20,51 +20,43 @@
 <option value="asc"{% if v.dir == "asc" %} selected{% endif %}>{{ ctx.tr.t("issues.dir.asc") }}</option>
 <option value="desc"{% if v.dir == "desc" %} selected{% endif %}>{{ ctx.tr.t("issues.dir.desc") }}</option>
 </select></div>
-{% if !v.ignored_mode %}<div class="field"><label for="f-recent">{{ ctx.tr.t("issues.hide_recent") }}</label><select id="f-recent" name="hide_recent">
-<option value="1"{% if v.hide_recent %} selected{% endif %}>{{ ctx.tn("issues.hide_recent_on", v.hide_recent_days) }}</option>
-<option value="0"{% if !v.hide_recent %} selected{% endif %}>{{ ctx.tr.t("issues.hide_recent_off") }}</option>
-</select></div>{% endif %}
+{% if !v.ignored_mode %}<div class="field"><label for="f-recent">{{ ctx.tr.t("issues.recent_days") }}</label><input id="f-recent" type="number" name="recent_days" min="0" max="365" step="1" inputmode="numeric" value="{% if v.hide_recent %}{{ v.hide_recent_days }}{% else %}0{% endif %}"></div>{% endif %}
 <button type="submit" class="primary">{{ ctx.tr.t("issues.apply") }}</button>
 </div>
-<p class="tag">{{ ctx.tr.t("issues.selection_resets") }}</p>
+<p class="tag">{% if !v.ignored_mode %}{{ ctx.tr.t("issues.recent_days_help") }} {% endif %}{{ ctx.tr.t("issues.selection_resets") }}</p>
 </form>
 <p class="strip" role="status"><strong>{{ v.strip }}</strong></p>
 {% if let Some(n) = v.hidden_note %}<p class="tag">{{ n }}</p>{% endif %}
-{% if let Some(k) = v.empty_key %}<div class="state"><p>{{ ctx.tr.t(k) }}</p>{% if v.filters_active %}<p><a class="btn" href="{{ v.clear_filters_url }}">{{ ctx.tr.t("issues.clear_filters") }}</a></p>{% endif %}</div>{% endif %}
-<form id="selection" method="post" action="{% if v.ignored_mode %}/issues/restore{% else %}/plans{% endif %}" hx-post="/issues/selection-summary" hx-trigger="change delay:150ms" hx-target="#selection-summary" hx-swap="outerHTML" hx-sync="this:replace">
+<details class="legend-box"><summary>{{ ctx.tr.t("legend.title") }}</summary>
+<dl class="legend-list">
+<div><dt>{% call c::badge("crit", "alert-octagon", ctx.tr.t("severity.critical")) %}</dt><dd>{{ ctx.tr.t("help.severity.critical") }}</dd></div>
+<div><dt>{% call c::badge("warn", "alert-triangle", ctx.tr.t("severity.warning")) %}</dt><dd>{{ ctx.tr.t("help.severity.warning") }}</dd></div>
+<div><dt>{% call c::badge("info", "info-circle", ctx.tr.t("severity.info")) %}</dt><dd>{{ ctx.tr.t("help.severity.info") }}</dd></div>
+<div><dt><span class="pill pill-block">{{ ctx.tr.t("legend.blocked") }}</span></dt><dd>{{ ctx.tr.t("help.def.blocker") }}</dd></div>
+<div><dt><span class="pill">{{ ctx.tr.t("state.incomplete") }}</span></dt><dd>{{ ctx.tr.t("help.def.incomplete") }}</dd></div>
+<div><dt><span class="pill pill-advice">{{ ctx.tr.t("advice.short") }}</span></dt><dd>{{ ctx.tr.t("help.def.advice") }}</dd></div>
+</dl>
+<p><a href="/help#s-levels">{{ ctx.tr.t("legend.glossary") }}</a></p>
+</details>
+{% if let Some(k) = v.empty_key %}<div class="state"><p>{{ ctx.tr.t(k) }}</p>{% if v.filters_active %}<p><a class="btn" href="{{ v.clear_filters_url }}" hx-get="{{ v.clear_filters_url }}" hx-target="#list-region" hx-swap="outerHTML" hx-push-url="true">{{ ctx.tr.t("issues.clear_filters") }}</a></p>{% endif %}</div>{% endif %}
+<form id="selection" method="post" action="{% if v.ignored_mode %}/issues/restore{% else %}/plans{% endif %}" hx-post="/issues/selection-summary" hx-trigger="change delay:150ms, reset delay:150ms" hx-target="#selection-summary" hx-swap="outerHTML" hx-sync="this:replace">
 {% call c::csrf(ctx.chrome.csrf) %}
 {% if let Some(cat) = v.category %}<input type="hidden" name="category" value="{{ cat }}">{% endif %}
 {% if v.on_page > 0 %}
-<p class="row">
-{% if v.select_all %}<a class="btn" href="{{ v.clear_url }}">{{ ctx.tr.t("issues.clear_selection") }}</a>{% else %}<a class="btn" href="{{ v.select_all_url }}">{{ ctx.tn("issues.select_page", v.on_page) }}</a>{% endif %}
-<button type="reset">{{ ctx.tr.t("issues.reset") }}</button>
-</p>
-{% endif %}
-<ul class="irows">
-{% for r in v.rows %}<li class="irow {{ r.level }}">
-<label class="check irow-sel"><input type="checkbox" name="issue_ids" value="{{ r.id }}"{% if r.checked %} checked{% endif %}><span class="vh">{{ ctx.tr.t("issues.select_item") }} {{ r.name }}</span></label>
-<div class="irow-main">
-<a class="irow-name" href="/issues/{{ r.category }}/{{ r.id }}" translate="no"><svg class="badge-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><use href="#i-{% if r.kind == "folder" %}folder{% else %}file{% endif %}"/></svg><span class="vh">{% if r.kind == "folder" %}{{ ctx.tr.t("issues.kind.folder_one") }}{% else %}{{ ctx.tr.t("issues.kind.file_one") }}{% endif %}: </span><strong>{{ r.name }}</strong></a>
-{% if !r.torrent_name.is_empty() %}<span class="irow-torrent" translate="no"><span class="muted">{{ ctx.tr.t("issues.torrent") }}:</span> {{ r.torrent_name }}{% if r.torrent_more > 0 %} <span class="muted">+{{ r.torrent_more }}</span>{% endif %}</span>{% endif %}
-</div>
-<div class="irow-flags">{% call c::badge(r.level, r.icon, ctx.tr.t(r.severity_key)) %}
-{% if r.blockers > 0 %}<span class="pill">{{ ctx.tn("issues.blockers_pill", r.blockers) }}</span>{% endif %}
-{% if r.incomplete %}<span class="pill">{{ ctx.tr.t("state.incomplete") }}</span>{% endif %}</div>
-<dl class="irow-meta">
-<div><dt>{{ ctx.tr.t("issues.col.age") }}</dt><dd>{{ ctx.tn("unit.day", r.age_days) }}</dd></div>
-<div><dt>{{ ctx.tr.t("issues.col.size") }}</dt><dd>{{ r.size }}</dd></div>
-<div><dt>{{ ctx.tr.t("issues.col.torrents") }}</dt><dd>{{ r.torrents }}</dd></div>
-</dl>
-</li>{% endfor %}
-</ul>
 <div class="sel-bar">
+<div class="row">
+{% if v.select_all %}<a class="btn" href="{{ v.clear_url }}" hx-get="{{ v.clear_url }}" hx-target="#list-region" hx-swap="outerHTML">{{ ctx.tr.t("issues.clear_selection") }}</a>{% else %}<a class="btn" href="{{ v.select_all_url }}" hx-get="{{ v.select_all_url }}" hx-target="#list-region" hx-swap="outerHTML">{{ ctx.tn("issues.select_page", v.on_page) }}</a>{% endif %}
+<button type="reset">{{ ctx.tr.t("issues.reset") }}</button>
+</div>
 <p id="selection-summary" role="status" aria-live="polite" aria-atomic="true">{{ v.sel_text }}</p>
 {% if v.ignored_mode %}
 <div class="row"><button type="submit" class="primary">{{ ctx.tr.t("command.restore") }}</button>
 <button type="submit" formaction="/issues/selection-summary" formnovalidate>{{ ctx.tr.t("command.selection_total") }}</button></div>
 {% else %}
+{% if v.page_advice.is_some() %}{% for a in v.actions %}{% if a.recommended %}<p class="advice"><strong>{{ ctx.tr.t("advice.page") }}</strong> {{ a.label }} <span class="tag">{{ ctx.nm("advice.page_count", v.page_advice_count, v.on_page) }}</span></p>{% endif %}{% endfor %}
+{% else if let Some(f) = v.page_fallback %}<p class="advice"><strong>{{ ctx.tr.t("advice.page") }}</strong> {{ ctx.tr.t(f.label) }}. <span class="tag">{{ ctx.tr.t(f.why.as_str()) }}</span></p>{% endif %}
 <div class="field"><label for="sel-action">{{ ctx.tr.t("issues.action") }}</label>
-<select id="sel-action" name="action" required><option value="" selected disabled>{{ ctx.tr.t("issues.choose_action") }}</option>{% for a in v.actions %}<option value="{{ a.value }}">{{ a.label }}</option>{% endfor %}</select></div>
+<select id="sel-action" name="action" required><option value="" selected disabled>{{ ctx.tr.t("issues.choose_action") }}</option>{% for a in v.actions %}<option value="{{ a.value }}">{{ a.label }}{% if a.recommended %} {{ ctx.tr.t("advice.option") }}{% endif %}</option>{% endfor %}</select></div>
 <label class="check"><input type="checkbox" name="remove_torrent_tasks" value="1"><span>{{ ctx.tr.t("plan.remove_torrent_tasks") }}</span></label>
 <div class="row">
 <button type="submit" formaction="/plans/preview">{{ ctx.tr.t("command.preview") }}</button>
@@ -85,10 +77,29 @@
 </details>
 {% endif %}
 </div>
+{% endif %}
+<ul class="irows">
+{% for r in v.rows %}<li class="irow {{ r.level }}">
+<label class="check irow-sel"><input type="checkbox" name="issue_ids" value="{{ r.id }}"{% if r.checked %} checked{% endif %}><span class="vh">{{ ctx.tr.t("issues.select_item") }} {{ r.name }}</span></label>
+<div class="irow-main">
+<a class="irow-name" href="/issues/{{ r.category }}/{{ r.id }}" translate="no"><svg class="badge-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><use href="#i-{% if r.kind == "folder" %}folder{% else %}file{% endif %}"/></svg><span class="vh">{% if r.kind == "folder" %}{{ ctx.tr.t("issues.kind.folder_one") }}{% else %}{{ ctx.tr.t("issues.kind.file_one") }}{% endif %}: </span><strong>{{ r.name }}</strong></a>
+{% if !r.torrent_name.is_empty() %}<span class="irow-torrent" translate="no"><span class="muted">{{ ctx.tr.t("issues.torrent") }}:</span> {{ r.torrent_name }}{% if r.torrent_more > 0 %} <span class="muted">+{{ r.torrent_more }}</span>{% endif %}</span>{% endif %}
+</div>
+<div class="irow-flags">{% call c::badge(r.level, r.icon, ctx.tr.t(r.severity_key)) %}
+{% if !r.blocked_text.is_empty() %}<span class="pill pill-block">{{ r.blocked_text }}</span>{% endif %}
+{% if r.incomplete %}<span class="pill">{{ ctx.tr.t("state.incomplete") }}</span>{% endif %}
+{% if !r.advice.blocked %}<span class="pill pill-advice">{{ ctx.tr.t("advice.short") }} {{ ctx.tr.t(r.advice.label) }}</span>{% endif %}</div>
+<dl class="irow-meta">
+<div><dt>{{ ctx.tr.t("issues.col.age") }}</dt><dd>{{ ctx.tn("unit.day", r.age_days) }}</dd></div>
+<div><dt>{{ ctx.tr.t("issues.col.size") }}</dt><dd>{{ r.size }}</dd></div>
+<div><dt>{{ ctx.tr.t("issues.col.torrents") }}</dt><dd>{{ r.torrents }}</dd></div>
+</dl>
+</li>{% endfor %}
+</ul>
 </form>
 <nav class="pager" aria-label="{{ ctx.tr.t("issues.pages") }}">
-{% if let Some(u) = v.prev_url %}<a class="btn" href="{{ u }}" rel="prev">{{ ctx.tr.t("issues.prev") }}</a>{% endif %}
+{% if let Some(u) = v.prev_url %}<a class="btn" href="{{ u }}" rel="prev" hx-get="{{ u }}" hx-target="#list-region" hx-swap="outerHTML" hx-push-url="true">{{ ctx.tr.t("issues.prev") }}</a>{% endif %}
 <span>{{ ctx.nm("issues.page_of", v.page, v.pages) }}</span>
-{% if let Some(u) = v.next_url %}<a class="btn" href="{{ u }}" rel="next">{{ ctx.tr.t("issues.next") }}</a>{% endif %}
+{% if let Some(u) = v.next_url %}<a class="btn" href="{{ u }}" rel="next" hx-get="{{ u }}" hx-target="#list-region" hx-swap="outerHTML" hx-push-url="true">{{ ctx.tr.t("issues.next") }}</a>{% endif %}
 </nav>
 </section>

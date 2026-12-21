@@ -148,6 +148,15 @@ impl FakeArr {
     /// Panics when no loopback port can be bound (test environment failure).
     #[allow(clippy::expect_used)]
     pub async fn start(data: ArrData) -> Self {
+        Self::start_at(data, "127.0.0.1:0").await
+    }
+
+    /// Same, listening on `addr` (the demo environment binds fixed ports on all interfaces).
+    ///
+    /// # Panics
+    /// Panics when `addr` cannot be bound.
+    #[allow(clippy::expect_used)]
+    pub async fn start_at(data: ArrData, addr: &str) -> Self {
         let inner = Arc::new(Mutex::new(Inner {
             data,
             faults: BTreeMap::new(),
@@ -162,9 +171,7 @@ impl FakeArr {
             destinations: BTreeMap::new(),
         }));
         let app = Router::new().fallback(handle).with_state(inner.clone());
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-            .await
-            .expect("bind loopback");
+        let listener = tokio::net::TcpListener::bind(addr).await.expect("bind");
         let addr = listener.local_addr().expect("local addr");
         let task = tokio::spawn(async move {
             let _ = axum::serve(listener, app).await;
