@@ -225,10 +225,16 @@ pub struct CompletenessVm {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct EvidenceVm {
-    /// Evidence kind: `physical`, `same_physical`, `content`, `identity`, `quality`,
-    /// `torrent_holds`, `service_unavailable`, `note`.
+    /// Evidence kind: `physical`, `same_physical`, `distinct_physical`, `content`, `identity`,
+    /// `quality`, `torrent_holds`, `service_unavailable`, `note`.
     pub kind: &'static str,
+    /// English text (exports and logs); the web translates `code` with `params` instead.
     pub summary: String,
+    /// Stable code of the text, one of [`crate::EVIDENCE_CODES`].
+    pub code: &'static str,
+    /// Values of the text: rooted paths, states, numbers. `detail` is a technical detail
+    /// (service id, raw code) shown apart from the text.
+    pub params: BTreeMap<String, String>,
     pub provenance: &'static str,
     pub observed_at: i64,
     pub observed_at_iso: String,

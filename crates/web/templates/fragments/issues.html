@@ -11,7 +11,14 @@
 <option value="folder"{% if v.kind == "folder" %} selected{% endif %}>{{ ctx.tr.t("issues.kind.folder") }}</option>
 <option value="file"{% if v.kind == "file" %} selected{% endif %}>{{ ctx.tr.t("issues.kind.file") }}</option>
 </select></div>
+<div class="field"><label for="f-severity">{{ ctx.tr.t("issues.severity") }}</label><select id="f-severity" name="severity">
+<option value="all"{% if v.severity == "all" %} selected{% endif %}>{{ ctx.tr.t("issues.severity.all") }}</option>
+<option value="critical"{% if v.severity == "critical" %} selected{% endif %}>{{ ctx.tr.t("severity.critical") }}</option>
+<option value="warning"{% if v.severity == "warning" %} selected{% endif %}>{{ ctx.tr.t("severity.warning") }}</option>
+<option value="info"{% if v.severity == "info" %} selected{% endif %}>{{ ctx.tr.t("severity.info") }}</option>
+</select></div>
 <div class="field"><label for="f-sort">{{ ctx.tr.t("issues.sort") }}</label><select id="f-sort" name="sort">
+<option value="severity"{% if v.sort == "severity" %} selected{% endif %}>{{ ctx.tr.t("issues.sort.severity") }}</option>
 <option value="name"{% if v.sort == "name" %} selected{% endif %}>{{ ctx.tr.t("issues.col.name") }}</option>
 <option value="size"{% if v.sort == "size" %} selected{% endif %}>{{ ctx.tr.t("issues.col.size") }}</option>
 <option value="age"{% if v.sort == "age" %} selected{% endif %}>{{ ctx.tr.t("issues.col.age") }}</option>
@@ -27,6 +34,7 @@
 </form>
 <p class="strip" role="status"><strong>{{ v.strip }}</strong></p>
 {% if let Some(n) = v.hidden_note %}<p class="tag">{{ n }}</p>{% endif %}
+{% if v.queue_note %}<p class="tag">{{ ctx.tr.t("issues.queue_shared") }}</p>{% endif %}
 <details class="legend-box"><summary>{{ ctx.tr.t("legend.title") }}</summary>
 <dl class="legend-list">
 <div><dt>{% call c::badge("crit", "alert-octagon", ctx.tr.t("severity.critical")) %}</dt><dd>{{ ctx.tr.t("help.severity.critical") }}</dd></div>
@@ -53,15 +61,18 @@
 <div class="row"><button type="submit" class="primary">{{ ctx.tr.t("command.restore") }}</button>
 <button type="submit" formaction="/issues/selection-summary" formnovalidate>{{ ctx.tr.t("command.selection_total") }}</button></div>
 {% else %}
-{% if v.page_advice.is_some() %}{% for a in v.actions %}{% if a.recommended %}<p class="advice"><strong>{{ ctx.tr.t("advice.page") }}</strong> {{ a.label }} <span class="tag">{{ ctx.nm("advice.page_count", v.page_advice_count, v.on_page) }}</span></p>{% endif %}{% endfor %}
-{% else if let Some(f) = v.page_fallback %}<p class="advice"><strong>{{ ctx.tr.t("advice.page") }}</strong> {{ ctx.tr.t(f.label) }}. <span class="tag">{{ ctx.tr.t(f.why.as_str()) }}</span></p>{% endif %}
+{% if v.page_advice.is_some() %}{% for a in v.actions %}{% if a.recommended %}<p class="advice"><strong>{{ ctx.tr.t("advice.page") }}</strong> {{ a.label }}{% if v.page_advice_manual %} {{ ctx.tr.t("advice.your_call") }}{% endif %} <span class="tag">{{ ctx.nm("advice.page_count", v.page_advice_count, v.on_page) }}</span></p>{% endif %}{% endfor %}
+{% else if v.page_varied %}<p class="advice"><strong>{{ ctx.tr.t("advice.page") }}</strong> {{ ctx.tr.t("advice.page_varied") }}</p>
+{% else if let Some(f) = v.page_fallback %}<p class="advice"><strong>{{ ctx.tr.t("advice.page") }}</strong> {{ ctx.tr.t(f.label) }}. <span class="tag">{{ ctx.tr.t(f.why.as_str()) }} ({{ ctx.nm("advice.page_count", v.page_fallback_count, v.on_page) }})</span></p>{% endif %}
+{% if v.can_plan %}
 <div class="field"><label for="sel-action">{{ ctx.tr.t("issues.action") }}</label>
-<select id="sel-action" name="action" required><option value="" selected disabled>{{ ctx.tr.t("issues.choose_action") }}</option>{% for a in v.actions %}<option value="{{ a.value }}">{{ a.label }}{% if a.recommended %} {{ ctx.tr.t("advice.option") }}{% endif %}</option>{% endfor %}</select></div>
+<select id="sel-action" name="action" required><option value="" selected disabled>{{ ctx.tr.t("issues.choose_action") }}</option>{% for a in v.actions %}<option value="{{ a.value }}">{{ a.label }}{% if a.recommended %} {% if v.page_advice_manual %}{{ ctx.tr.t("advice.option_manual") }}{% else %}{{ ctx.tr.t("advice.option") }}{% endif %}{% endif %}</option>{% endfor %}</select></div>
 <label class="check"><input type="checkbox" name="remove_torrent_tasks" value="1"><span>{{ ctx.tr.t("plan.remove_torrent_tasks") }}</span></label>
 <div class="row">
 <button type="submit" formaction="/plans/preview">{{ ctx.tr.t("command.preview") }}</button>
 <button type="submit" class="primary">{{ ctx.tr.t("command.create_plan") }}</button>
 </div>
+{% else %}<p class="tag">{{ ctx.tr.t(v.plan_note) }}</p>{% endif %}
 <details class="sel-more"><summary>{{ ctx.tr.t("issues.more_actions") }}</summary>
 <p class="tag">{{ ctx.tr.t("issues.plan_note") }}</p>
 <div class="row">
@@ -82,13 +93,15 @@
 {% for r in v.rows %}<li class="irow {{ r.level }}">
 <label class="check irow-sel"><input type="checkbox" name="issue_ids" value="{{ r.id }}"{% if r.checked %} checked{% endif %}><span class="vh">{{ ctx.tr.t("issues.select_item") }} {{ r.name }}</span></label>
 <div class="irow-main">
-<a class="irow-name" href="/issues/{{ r.category }}/{{ r.id }}" translate="no"><svg class="badge-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><use href="#i-{% if r.kind == "folder" %}folder{% else %}file{% endif %}"/></svg><span class="vh">{% if r.kind == "folder" %}{{ ctx.tr.t("issues.kind.folder_one") }}{% else %}{{ ctx.tr.t("issues.kind.file_one") }}{% endif %}: </span><strong>{{ r.name }}</strong></a>
-{% if !r.torrent_name.is_empty() %}<span class="irow-torrent" translate="no"><span class="muted">{{ ctx.tr.t("issues.torrent") }}:</span> {{ r.torrent_name }}{% if r.torrent_more > 0 %} <span class="muted">+{{ r.torrent_more }}</span>{% endif %}</span>{% endif %}
+<a class="irow-name" href="/issues/{{ r.category }}/{{ r.id }}" translate="no"><svg class="badge-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><use href="#i-{% if r.kind == "folder" %}folder{% else if r.kind == "torrent" %}torrent{% else %}file{% endif %}"/></svg><span class="vh">{% if r.kind == "folder" %}{{ ctx.tr.t("issues.kind.folder_one") }}{% else if r.kind == "torrent" %}{{ ctx.tr.t("issues.kind.torrent_one") }}{% else %}{{ ctx.tr.t("issues.kind.file_one") }}{% endif %}: </span><strong>{{ r.name }}</strong></a>
+{% if !r.torrent_name.is_empty() && r.kind != "torrent" %}<span class="irow-torrent" translate="no"><span class="muted">{{ ctx.tr.t("issues.torrent") }}:</span> {{ r.torrent_name }}{% if r.torrent_more > 0 %} <span class="muted">+{{ r.torrent_more }}</span>{% endif %}</span>{% endif %}
+{% if !r.queue_status.is_empty() %}<span class="irow-torrent">{{ r.queue_status }}</span>{% endif %}
+{% if !r.queue_entry.is_empty() %}<span class="irow-torrent muted">{{ r.queue_entry }}</span>{% endif %}
 </div>
 <div class="irow-flags">{% call c::badge(r.level, r.icon, ctx.tr.t(r.severity_key)) %}
 {% if !r.blocked_text.is_empty() %}<span class="pill pill-block">{{ r.blocked_text }}</span>{% endif %}
 {% if r.incomplete %}<span class="pill">{{ ctx.tr.t("state.incomplete") }}</span>{% endif %}
-{% if !r.advice.blocked %}<span class="pill pill-advice">{{ ctx.tr.t("advice.short") }} {{ ctx.tr.t(r.advice.label) }}</span>{% endif %}</div>
+{% if !r.advice.blocked %}<span class="pill pill-advice">{{ ctx.tr.t("advice.short") }} {{ ctx.tr.t(r.advice.label) }}{% if r.advice.manual %} {{ ctx.tr.t("advice.your_call") }}{% endif %}</span>{% endif %}</div>
 <dl class="irow-meta">
 <div><dt>{{ ctx.tr.t("issues.col.age") }}</dt><dd>{{ ctx.tn("unit.day", r.age_days) }}</dd></div>
 <div><dt>{{ ctx.tr.t("issues.col.size") }}</dt><dd>{{ r.size }}</dd></div>

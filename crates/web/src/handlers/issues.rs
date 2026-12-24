@@ -24,7 +24,8 @@ use super::{
 };
 use crate::error::WebError;
 use crate::forms::{
-    self, IgnoreForm, KindFilter, ListQuery, ListQueryRaw, MAX_REASON_CHARS, SelectionForm, SortKey,
+    self, IgnoreForm, KindFilter, ListQuery, ListQueryRaw, MAX_REASON_CHARS, SelectionForm,
+    SeverityFilter, SortKey,
 };
 use crate::state::AppState;
 
@@ -61,6 +62,10 @@ pub struct RowView {
     pub checked: bool,
     /// What removarr suggests for this item.
     pub advice: Advice,
+    /// `arr_queue`: which Sonarr/Radarr queue entry this is (one torrent can have several).
+    pub queue_entry: String,
+    /// `arr_queue`: the queue status and import state, translated.
+    pub queue_status: String,
 }
 
 #[derive(Debug, Clone)]
@@ -82,6 +87,9 @@ pub struct Advice {
     /// A refusing blocker holds the item (the row then shows the blocker, not the advice). A
     /// permission item to fix on the server shows both.
     pub blocked: bool,
+    /// The action is the usual one, not a certainty: the proposed treatment is "keep, decide
+    /// manually", so the choice is yours.
+    pub manual: bool,
 }
 
 /// The suggestion for an issue: a refusing blocker wins, then the outcome the classifier
@@ -93,12 +101,14 @@ pub(crate) fn advice(category: IssueCategory, outcome: Outcome, blockers: &[Stri
         label,
         why: why.to_string(),
         blocked: false,
+        manual: false,
     };
     let act = |a: IssueAction, why: &str| Advice {
         action: Some(a),
         label: action_key(a),
         why: why.to_string(),
         blocked: false,
+        manual: false,
     };
     // An entry removarr does not own: neither its mode nor its owner can change from here, the
     // fix is on the server (the item page shows the command).
@@ -115,6 +125,7 @@ pub(crate) fn advice(category: IssueCategory, outcome: Outcome, blockers: &[Stri
             label: "advice.blocked",
             why: format!("help.blocker.{}", snake(b)),
             blocked: true,
+            manual: false,
         };
     }
     match outcome {
@@ -143,6 +154,52 @@ pub(crate) fn advice(category: IssueCategory, outcome: Outcome, blockers: &[Stri
         C::TorrentProtected => none("advice.none", "advice.why.torrent_protected"),
         C::Symlink => none("advice.none", "advice.why.symlink"),
     }
+}
+
+/// Every issue action, in menu order.
+const ALL_ACTIONS: [IssueAction; 7] = [
+    IssueAction::Consolidate,
+    IssueAction::Delete,
+    IssueAction::DeleteReplaced,
+    IssueAction::CleanupStalled,
+    IssueAction::FixMode,
+    IssueAction::ReplaceRelease {
+        delete_old_media: false,
+    },
+    IssueAction::RemoveQueueItem,
+];
+
+/// True when at least one issue action applies to `category`.
+pub(crate) fn has_actions(category: IssueCategory) -> bool {
+    ALL_ACTIONS.iter().any(|a| a.accepts(category))
+}
+
+/// The advice shown for one issue, consistent with what can be planned:
+/// - a category without any action gets its own explanation, never a blocker's "your explicit
+///   choice" (there is nothing to choose);
+/// - when the proposed treatment is "keep, decide manually", the action is the usual one, not a
+///   recommendation made with certainty;
+/// - a consolidation backed only by name and size says that the content still has to be checked.
+pub(crate) fn issue_advice(
+    category: IssueCategory,
+    outcome: Outcome,
+    blockers: &[String],
+    evidence: &[removarr_reporting::EvidenceVm],
+) -> Advice {
+    if !has_actions(category) {
+        return advice(category, outcome, &[]);
+    }
+    let mut a = advice(category, outcome, blockers);
+    if a.action.is_some() && outcome == Outcome::KeepManual && category != IssueCategory::Permission
+    {
+        a.manual = true;
+    }
+    let content_checked = evidence.iter().any(|e| e.code == "content.identical");
+    let content_compared = evidence.iter().any(|e| e.kind == "content");
+    if a.action == Some(IssueAction::Consolidate) && content_compared && !content_checked {
+        a.why = "advice.why.consolidate_unverified".to_string();
+    }
+    a
 }
 
 /// Label key of an issue action.
@@ -202,6 +259,21 @@ pub struct ListView {
     pub on_page: usize,
     pub filters_active: bool,
     pub clear_filters_url: String,
+    /// Severity filter: `all`, `critical`, `warning` or `info`.
+    pub severity: &'static str,
+    /// The rows advised `page_advice` are "keep, decide manually" items: the choice is yours.
+    pub page_advice_manual: bool,
+    /// Rows of this page whose advice is `page_fallback`.
+    pub page_fallback_count: usize,
+    /// No advice is shared by two rows of this page: each item says why.
+    pub page_varied: bool,
+    /// An action can be planned from this page (the category has actions and not every row
+    /// of the page is blocked).
+    pub can_plan: bool,
+    /// Why nothing can be planned here (when `can_plan` is false).
+    pub plan_note: &'static str,
+    /// The `arr_queue` list explains why one torrent can appear several times.
+    pub queue_note: bool,
 }
 
 #[derive(Debug, Template)]
@@ -237,6 +309,14 @@ pub struct DetailView {
     pub planned: Vec<PlannedRow>,
     /// The server-side fix of a permission item removarr cannot fix itself.
     pub fix: Option<HostFix>,
+    /// Evidence, translated.
+    pub evidence: Vec<EvidenceLine>,
+    /// Paths of the unit: `(shown text, rooted path)`.
+    pub paths: Vec<(String, String)>,
+    /// An action can be planned for this item.
+    pub can_plan: bool,
+    /// Why nothing can be planned (when `can_plan` is false).
+    pub plan_note: &'static str,
 }
 
 /// What is wrong with an entry removarr does not own, and the command to run on the server
@@ -313,6 +393,26 @@ pub(crate) fn host_fix(
         ),
         command,
     })
+}
+
+/// One evidence card, translated.
+#[derive(Debug, Clone)]
+pub struct EvidenceLine {
+    pub kind: String,
+    pub text: String,
+    /// Technical detail (inode numbers, service ids, raw codes), shown apart and muted.
+    pub detail: String,
+    pub current: bool,
+    pub observed_at_iso: String,
+    pub provenance: String,
+}
+
+/// Why no action can be planned: the category has none, or a blocker holds every item.
+fn plan_note(category: Option<IssueCategory>) -> &'static str {
+    match category {
+        Some(c) if !has_actions(c) => "issues.no_action_category",
+        _ => "issues.all_blocked",
+    }
 }
 
 /// One line of the annex tree: a directory or a file at `depth` below the folder.
@@ -442,18 +542,8 @@ pub(crate) fn actions_for(
     category: IssueCategory,
     recommended: Option<&str>,
 ) -> Vec<ActionOption> {
-    let all = [
-        IssueAction::Consolidate,
-        IssueAction::Delete,
-        IssueAction::DeleteReplaced,
-        IssueAction::CleanupStalled,
-        IssueAction::FixMode,
-        IssueAction::ReplaceRelease {
-            delete_old_media: false,
-        },
-        IssueAction::RemoveQueueItem,
-    ];
-    all.into_iter()
+    ALL_ACTIONS
+        .into_iter()
         .filter(|a| a.accepts(category))
         .map(|a| ActionOption {
             value: forms::action_value(a),
@@ -487,9 +577,26 @@ fn blocked_text(ctx: &Ctx, blockers: &[String]) -> String {
     ctx.tr.fmt("issues.blocked_by", &[("list", &list)])
 }
 
+/// "Sonarr queue entry 12" from a queue subject (`q:sonarr:12`); empty for other subjects.
+fn queue_entry(ctx: &Ctx, subject: &str) -> String {
+    match subject.strip_prefix("q:").and_then(|r| r.split_once(':')) {
+        Some((service, id)) => {
+            let service = match service {
+                "sonarr" => "Sonarr",
+                "radarr" => "Radarr",
+                other => other,
+            };
+            ctx.tr
+                .fmt("issues.queue_entry", &[("service", service), ("id", id)])
+        }
+        None => String::new(),
+    }
+}
+
 fn row_view(ctx: &Ctx, r: &IssueRowVm, now_ms: i64) -> RowView {
     let sev = severity(r.severity);
     let (level, icon, severity_key) = severity_look(sev);
+    let queue = r.category == IssueCategory::ArrQueue;
     RowView {
         id: r.id.clone(),
         subject: r.subject.clone(),
@@ -514,7 +621,21 @@ fn row_view(ctx: &Ctx, r: &IssueRowVm, now_ms: i64) -> RowView {
         blocked_text: blocked_text(ctx, &r.blockers),
         incomplete: r.completeness.state != "complete",
         checked: false,
-        advice: advice(r.category, r.outcome, &r.blockers),
+        advice: issue_advice(r.category, r.outcome, &r.blockers, &r.evidence),
+        queue_entry: if queue {
+            queue_entry(ctx, &r.subject)
+        } else {
+            String::new()
+        },
+        queue_status: if queue {
+            r.evidence
+                .iter()
+                .find(|e| e.code == "note.arr_queue")
+                .map(|e| ctx.evidence(e).0)
+                .unwrap_or_default()
+        } else {
+            String::new()
+        },
     }
 }
 
@@ -530,6 +651,9 @@ fn page_url(base: &str, q: &ListQuery, page: u32, select_all: bool) -> String {
     if let Some(d) = q.recent_days {
         url.push_str(&format!("&recent_days={d}"));
     }
+    if q.severity != SeverityFilter::All {
+        url.push_str(&format!("&severity={}", severity_str(q.severity)));
+    }
     if let Some(s) = &q.q {
         url.push_str("&q=");
         url.push_str(&url_encode(s));
@@ -540,8 +664,18 @@ fn page_url(base: &str, q: &ListQuery, page: u32, select_all: bool) -> String {
     url
 }
 
+fn severity_str(s: SeverityFilter) -> &'static str {
+    match s {
+        SeverityFilter::All => "all",
+        SeverityFilter::Critical => "critical",
+        SeverityFilter::Warning => "warning",
+        SeverityFilter::Info => "info",
+    }
+}
+
 fn sort_str(s: SortKey) -> &'static str {
     match s {
+        SortKey::Severity => "severity",
         SortKey::Name => "name",
         SortKey::Size => "size",
         SortKey::Age => "age",
@@ -558,6 +692,7 @@ fn kind_str(k: KindFilter) -> &'static str {
 
 fn read_sort(s: SortKey) -> IssueSort {
     match s {
+        SortKey::Severity => IssueSort::Severity,
         SortKey::Name => IssueSort::Name,
         SortKey::Size => IssueSort::Size,
         SortKey::Age => IssueSort::Age,
@@ -580,6 +715,12 @@ fn list_query(
             KindFilter::All => None,
             KindFilter::Folder => Some(IssueUnitKind::Folder),
             KindFilter::File => Some(IssueUnitKind::File),
+        },
+        severity: match q.severity {
+            SeverityFilter::All => None,
+            SeverityFilter::Critical => Some(Severity::Critical),
+            SeverityFilter::Warning => Some(Severity::Warning),
+            SeverityFilter::Info => Some(Severity::Info),
         },
         search: q.q.clone(),
         sort: read_sort(q.sort),
@@ -669,7 +810,10 @@ fn build_list(
             r.checked = true;
         }
     }
-    let filters_active = q.q.is_some() || q.kind != KindFilter::All || hidden > 0;
+    let filters_active = q.q.is_some()
+        || q.kind != KindFilter::All
+        || q.severity != SeverityFilter::All
+        || hidden > 0;
     let empty_key = if on_page > 0 {
         None
     } else if listing.session_finished_at_iso.is_none() {
@@ -681,7 +825,32 @@ fn build_list(
     } else {
         Some("empty.category")
     };
-    let page_fallback = rows.first().map(|r| r.advice.clone());
+    // Without an advised action: the most frequent advice of the page with its count, or
+    // "varied" when no two rows share one (never the first row's advice for the whole page).
+    let mut shared: Vec<(Advice, usize)> = Vec::new();
+    for r in &rows {
+        match shared
+            .iter_mut()
+            .find(|(a, _)| a.label == r.advice.label && a.why == r.advice.why)
+        {
+            Some((_, n)) => *n += 1,
+            None => shared.push((r.advice.clone(), 1)),
+        }
+    }
+    let common = shared
+        .into_iter()
+        .fold(None::<(Advice, usize)>, |b, (a, n)| match b {
+            Some((_, m)) if m >= n => b,
+            _ => Some((a, n)),
+        });
+    let page_varied = on_page > 1 && common.as_ref().is_some_and(|(_, n)| *n == 1);
+    let page_fallback_count = common.as_ref().map_or(0, |(_, n)| *n);
+    let page_fallback = common.filter(|_| !page_varied).map(|(a, _)| a);
+    let page_advice_manual = rows.iter().any(|r| {
+        r.advice.manual && r.advice.action.map(forms::action_value) == best.map(|(v, _)| v)
+    });
+    let all_blocked = on_page > 0 && rows.iter().all(|r| r.advice.blocked);
+    let can_plan = category.is_some_and(has_actions) && !all_blocked;
     let size = bytes(total_bytes);
     let sel_text = if select_all {
         ctx.tr.fmt(
@@ -730,10 +899,8 @@ fn build_list(
         ),
         sel_text,
         hidden_note: (hidden > 0).then(|| {
-            ctx.tr.fmt(
-                "issues.hidden_recent",
-                &[("n", &hidden.to_string()), ("m", &days.to_string())],
-            )
+            ctx.tn("issues.hidden_recent", hidden)
+                .replace("{m}", &days.to_string())
         }),
         empty_key,
         on_page,
@@ -743,6 +910,13 @@ fn build_list(
         } else {
             format!("{base}?hide_recent=0")
         },
+        severity: severity_str(q.severity),
+        page_advice_manual,
+        page_fallback_count,
+        page_varied,
+        can_plan,
+        plan_note: plan_note(category),
+        queue_note: category == Some(IssueCategory::ArrQueue),
     }
 }
 
@@ -837,7 +1011,35 @@ pub async fn detail(
         .first()
         .map_or_else(Vec::new, |dir| annex_tree(dir, &row.annexes));
     let rv = row_view(&ctx, &row, s.clock.now().as_millis());
+    let evidence = row
+        .evidence
+        .iter()
+        .map(|e| {
+            let (text, detail) = ctx.evidence(e);
+            EvidenceLine {
+                kind: ctx.coded("evidence", e.kind),
+                text,
+                detail,
+                current: e.current,
+                observed_at_iso: e.observed_at_iso.clone(),
+                provenance: ctx.coded("provenance", e.provenance),
+            }
+        })
+        .collect();
+    let paths = row
+        .paths
+        .iter()
+        .map(|p| (ctx.rooted(p), p.clone()))
+        .collect();
     let view = DetailView {
+        can_plan: has_actions(category) && !rv.advice.blocked,
+        plan_note: if has_actions(category) {
+            "issues.item_blocked"
+        } else {
+            "issues.no_action_category"
+        },
+        evidence,
+        paths,
         actions: actions_for(&ctx, category, rv.advice.action.map(forms::action_value)),
         view: rv,
         category_label: ctx.tr.t(category_key(category)),

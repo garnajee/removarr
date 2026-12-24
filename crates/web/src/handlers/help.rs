@@ -13,7 +13,7 @@ use crate::error::WebError;
 use crate::forms::{self, MAX_SEARCH_CHARS};
 
 /// General notions: `help.term.<slug>` and `help.def.<slug>`.
-const BASICS: [&str; 25] = [
+const BASICS: [&str; 26] = [
     "scan",
     "issue",
     "plan",
@@ -39,6 +39,36 @@ const BASICS: [&str; 25] = [
     "job",
     "capabilities",
     "host_fix",
+    "risk_tier",
+];
+
+/// Risk tiers of plan actions (`tier.<slug>`, `help.tier.<slug>`).
+const TIERS: [&str; 5] = ["t1", "t2", "t3", "t4", "t5"];
+
+/// qBittorrent torrent states as shown on the issue pages (`torrent_state.<slug>`,
+/// `help.torrent_state.<slug>`; the slug is the snake case of the qBittorrent state).
+pub(crate) const TORRENT_STATES: [&str; 21] = [
+    "uploading",
+    "stalled_up",
+    "paused_up",
+    "stopped_up",
+    "queued_up",
+    "forced_up",
+    "checking_up",
+    "downloading",
+    "stalled_dl",
+    "paused_dl",
+    "stopped_dl",
+    "queued_dl",
+    "forced_dl",
+    "checking_dl",
+    "meta_dl",
+    "forced_meta_dl",
+    "allocating",
+    "checking_resume_data",
+    "moving",
+    "missing_files",
+    "error",
 ];
 
 /// Labels shown on the issue rows: (slug, term key); definitions are `help.def.<slug>` or
@@ -212,6 +242,16 @@ fn sections() -> Vec<SectionKeys> {
             id: "plans",
             title: "help.section.plans",
             entries: keyed("plan_status", "help.plan_status", &PLAN_STATUSES),
+        },
+        SectionKeys {
+            id: "tiers",
+            title: "help.section.tiers",
+            entries: keyed("tier", "help.tier", &TIERS),
+        },
+        SectionKeys {
+            id: "torrent_states",
+            title: "help.section.torrent_states",
+            entries: keyed("torrent_state", "help.torrent_state", &TORRENT_STATES),
         },
     ]
 }

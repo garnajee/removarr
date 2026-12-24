@@ -3,10 +3,15 @@
 <p><a href="/issues/{{ v.view.category }}">{{ v.category_label }}</a></p>
 <h1 id="issue-title" tabindex="-1" translate="no">{{ v.row.name }}</h1>
 <p>{% call c::badge(v.view.level, v.view.icon, ctx.tr.t(v.view.severity_key)) %}
-<span class="pill">{% if v.view.kind == "folder" %}{{ ctx.tr.t("issues.kind.folder_one") }}{% else %}{{ ctx.tr.t("issues.kind.file_one") }}{% endif %}</span>
+<span class="pill">{% if v.view.kind == "folder" %}{{ ctx.tr.t("issues.kind.folder_one") }}{% else if v.view.kind == "torrent" %}{{ ctx.tr.t("issues.kind.torrent_one") }}{% else %}{{ ctx.tr.t("issues.kind.file_one") }}{% endif %}</span>
+{% if !v.view.queue_entry.is_empty() %}<span class="pill">{{ v.view.queue_entry }}</span>{% endif %}
 {% if v.row.ignored %}<span class="pill">{{ ctx.tr.t("ignore.is_ignored") }}</span>{% endif %}</p>
-{% if !v.row.ignored %}<div class="advice-box" role="note"><p><strong>{{ ctx.tr.t("advice.title") }}</strong> {{ ctx.tr.t(v.view.advice.label) }}</p>
-<p class="tag">{{ ctx.tr.t(v.view.advice.why.as_str()) }}</p></div>{% endif %}
+{% if !v.view.queue_status.is_empty() %}<p>{{ v.view.queue_status }}</p>{% endif %}
+{% if !v.row.ignored %}<div class="advice-box" role="note"><p><strong>{% if v.view.advice.manual %}{{ ctx.tr.t("advice.title_manual") }}{% else %}{{ ctx.tr.t("advice.title") }}{% endif %}</strong> {{ ctx.tr.t(v.view.advice.label) }}</p>
+<p class="tag">{{ ctx.tr.t(v.view.advice.why.as_str()) }}</p>
+{% if v.view.advice.manual %}<p class="tag">{{ ctx.tr.t("advice.manual_note") }}</p>{% endif %}
+{% if v.view.advice.why == "advice.why.consolidate_unverified" %}<form method="post" action="/issues/verify-content">{% call c::csrf(ctx.chrome.csrf) %}<input type="hidden" name="issue_ids" value="{{ v.view.id }}"><button type="submit">{{ ctx.tr.t("command.verify_content") }}</button></form>{% endif %}
+</div>{% endif %}
 {% if let Some(f) = v.fix %}<section class="host-fix" aria-labelledby="fix-title">
 <h2 id="fix-title">{{ ctx.tr.t("issues.fix.title") }}</h2>
 <dl class="facts">
@@ -19,7 +24,7 @@
 <p class="tag">{{ ctx.tr.t("issues.fix.path_note") }}</p>
 </section>{% endif %}
 <h2>{{ ctx.tr.t("issues.col.blockers") }}</h2>
-{% if v.row.blockers.is_empty() %}<p class="panel-ok">{{ ctx.tr.t("blocker.none") }}</p>
+{% if v.row.blockers.is_empty() %}<p class="panel-ok">{% if v.can_plan %}{{ ctx.tr.t("blocker.none") }}{% else %}{{ ctx.tr.t("blocker.none_no_action") }}{% endif %}</p>
 {% else %}<div class="panel-danger" role="note"><p><strong>{{ ctx.tn("issues.blockers_pill", v.row.blockers.len()) }}</strong> {{ ctx.tr.t("blocker.excluded_note") }}</p>
 <ul>{% for b in v.row.blockers %}<li>{{ ctx.coded("blocker", b) }}</li>{% endfor %}</ul></div>{% endif %}
 {% if v.row.completeness.state != "complete" %}<div class="state incomplete" role="note"><p>{% call c::badge("warn", "alert-triangle", ctx.tr.t("state.incomplete")) %} {{ ctx.tr.t("evidence.incomplete_text") }}</p>
@@ -36,14 +41,14 @@
 <dt>{{ ctx.tr.t("detail.outcome") }}</dt><dd>{{ ctx.coded("outcome", v.outcome) }}</dd>
 </dl>
 <h2>{{ ctx.tr.t("issues.paths") }}</h2>
-<ul>{% for p in v.row.paths %}<li><code class="path" translate="no">{{ p }}</code></li>{% endfor %}</ul>
+<ul>{% for p in v.paths %}<li><code class="path" translate="no" title="{{ p.1 }}">{{ p.0 }}</code></li>{% endfor %}</ul>
 {% if !v.annex_tree.is_empty() %}<h2>{{ ctx.tr.t("detail.annexes") }}</h2>
 <ul class="tree">{% for n in v.annex_tree %}{% for _ in 0..n.close_before %}</ul></li>{% endfor %}<li>{% if n.dir %}<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="16" height="16"><use href="#i-folder"/></svg> <code class="path" translate="no">{{ n.name }}</code><ul>{% else %}<code class="path" translate="no">{{ n.name }}</code></li>{% endif %}{% endfor %}{% for _ in 0..v.annex_close_end %}</ul></li>{% endfor %}</ul>{% endif %}
 {% if !v.row.torrents.is_empty() %}<h2>{{ ctx.tr.t("detail.torrents") }}</h2>
 <div class="tablewrap"><table class="stack">
 <caption>{{ ctx.tr.t("detail.torrents") }}</caption>
 <thead><tr><th scope="col">{{ ctx.tr.t("detail.torrent_name") }}</th><th scope="col">{{ ctx.tr.t("detail.torrent_state") }}</th><th scope="col">{{ ctx.tr.t("detail.torrent_hash") }}</th></tr></thead>
-<tbody>{% for t in v.row.torrents %}<tr><td data-label="{{ ctx.tr.t("detail.torrent_name") }}" translate="no">{{ t.name }}</td><td data-label="{{ ctx.tr.t("detail.torrent_state") }}"><code translate="no">{{ t.state }}</code></td><td data-label="{{ ctx.tr.t("detail.torrent_hash") }}"><code translate="no">{{ t.hash }}</code></td></tr>{% endfor %}</tbody></table></div>{% endif %}
+<tbody>{% for t in v.row.torrents %}<tr><td data-label="{{ ctx.tr.t("detail.torrent_name") }}" translate="no">{{ t.name }}</td><td data-label="{{ ctx.tr.t("detail.torrent_state") }}">{{ ctx.coded("torrent_state", t.state) }}</td><td data-label="{{ ctx.tr.t("detail.torrent_hash") }}"><code translate="no">{{ t.hash }}</code></td></tr>{% endfor %}</tbody></table></div>{% endif %}
 {% if !v.planned.is_empty() %}<h2>{{ ctx.tr.t("detail.planned") }}</h2>
 <p class="muted">{{ ctx.tr.t("detail.planned_note") }}</p>
 <div class="tablewrap"><table class="stack">
@@ -61,27 +66,29 @@
 <p class="tag">{{ ctx.tr.t("issues.inodes_help") }}</p>
 <ul>{% for i in v.row.inodes %}<li><code translate="no">{{ i }}</code></li>{% endfor %}</ul></details>{% endif %}
 <h2>{{ ctx.tr.t("issues.evidence") }}</h2>
-{% if v.row.evidence.is_empty() %}<p class="state">{{ ctx.tr.t("evidence.none") }}</p>{% endif %}
-<ul class="cards">{% for e in v.row.evidence %}<li class="card {% if e.current %}ok{% else %}info{% endif %}">
-<p><strong>{{ ctx.coded("evidence", e.kind) }}</strong> <span class="pill">{% if e.current %}{{ ctx.tr.t("evidence.current") }}{% else %}{{ ctx.tr.t("issues.dated") }}{% endif %}</span></p>
-<p>{{ e.summary }}</p>
-<p class="tag">{{ ctx.tr.t("evidence.observed_at") }} <time datetime="{{ e.observed_at_iso }}">{{ ctx.local(e.observed_at_iso) }}</time> - {{ ctx.coded("provenance", e.provenance) }}</p>
+{% if v.evidence.is_empty() %}<p class="state">{{ ctx.tr.t("evidence.none") }}</p>{% endif %}
+<ul class="cards">{% for e in v.evidence %}<li class="card {% if e.current %}ok{% else %}info{% endif %}">
+<p><strong>{{ e.kind }}</strong> <span class="pill">{% if e.current %}{{ ctx.tr.t("evidence.current") }}{% else %}{{ ctx.tr.t("issues.dated") }}{% endif %}</span></p>
+<p>{{ e.text }}{% if !e.detail.is_empty() %} <span class="muted" translate="no">{{ e.detail }}</span>{% endif %}</p>
+<p class="tag">{{ ctx.tr.t("evidence.observed_at") }} <time datetime="{{ e.observed_at_iso }}">{{ ctx.local(e.observed_at_iso) }}</time> - {{ e.provenance }}</p>
 </li>{% endfor %}</ul>
 {% if v.row.ignored %}
 <h2>{{ ctx.tr.t("ignore.restore_title") }}</h2>
 <form method="post" action="/issues/restore">{% call c::csrf(ctx.chrome.csrf) %}<input type="hidden" name="issue_ids" value="{{ v.view.id }}"><button type="submit" class="primary">{{ ctx.tr.t("command.restore") }}</button></form>
 {% else %}
 <h2>{{ ctx.tr.t("detail.act") }}</h2>
+{% if v.can_plan %}
 <p class="muted">{{ ctx.tr.t("issues.plan_note") }}</p>
 <form method="post" action="/plans">
 {% call c::csrf(ctx.chrome.csrf) %}
 <input type="hidden" name="category" value="{{ v.view.category }}">
 <input type="hidden" name="issue_ids" value="{{ v.view.id }}">
 <div class="field"><label for="d-action">{{ ctx.tr.t("issues.action") }}</label>
-<select id="d-action" name="action" required><option value="" selected disabled>{{ ctx.tr.t("issues.choose_action") }}</option>{% for a in v.actions %}<option value="{{ a.value }}">{{ a.label }}{% if a.recommended %} {{ ctx.tr.t("advice.option") }}{% endif %}</option>{% endfor %}</select></div>
+<select id="d-action" name="action" required><option value="" selected disabled>{{ ctx.tr.t("issues.choose_action") }}</option>{% for a in v.actions %}<option value="{{ a.value }}">{{ a.label }}{% if a.recommended %} {% if v.view.advice.manual %}{{ ctx.tr.t("advice.option_manual") }}{% else %}{{ ctx.tr.t("advice.option") }}{% endif %}{% endif %}</option>{% endfor %}</select></div>
 <label class="check"><input type="checkbox" name="remove_torrent_tasks" value="1"><span>{{ ctx.tr.t("plan.remove_torrent_tasks") }}</span></label>
 <div class="row"><button type="submit" formaction="/plans/preview">{{ ctx.tr.t("command.preview") }}</button><button type="submit" class="primary">{{ ctx.tr.t("command.create_plan") }}</button></div>
 </form>
+{% else %}<p class="muted">{{ ctx.tr.t(v.plan_note) }}</p>{% endif %}
 <details><summary>{{ ctx.tr.t("ignore.open") }}</summary>
 <p class="muted">{{ ctx.tr.t("ignore.reversible") }}</p>
 <form method="post" action="/issues/ignore">{% call c::csrf(ctx.chrome.csrf) %}<input type="hidden" name="issue_ids" value="{{ v.view.id }}">

@@ -217,6 +217,8 @@ pub fn action_value(a: IssueAction) -> &'static str {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SortKey {
+    /// Critical first, then warnings, then information (the default).
+    Severity,
     Name,
     Size,
     Age,
@@ -229,6 +231,15 @@ pub enum KindFilter {
     File,
 }
 
+/// Severity filter of an issue list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SeverityFilter {
+    All,
+    Critical,
+    Warning,
+    Info,
+}
+
 /// Raw query of `GET /issues/{category}` and `GET /ignored`.
 #[derive(Debug, Default, Deserialize)]
 pub struct ListQueryRaw {
@@ -239,6 +250,8 @@ pub struct ListQueryRaw {
     /// Threshold of "hide recent" in days (0 shows everything); default: the configured one.
     pub recent_days: Option<String>,
     pub kind: Option<String>,
+    /// `critical`, `warning`, `info` or `all` (default).
+    pub severity: Option<String>,
     pub page: Option<String>,
     pub per_page: Option<String>,
 }
@@ -253,6 +266,7 @@ pub struct ListQuery {
     /// Chosen threshold of "hide recent" (`None`: the configured default).
     pub recent_days: Option<u32>,
     pub kind: KindFilter,
+    pub severity: SeverityFilter,
     pub page: u32,
     pub per_page: u32,
 }
@@ -275,10 +289,13 @@ impl ListQueryRaw {
     /// `hide_recent` defaults to on when the configured threshold is above zero.
     pub fn validate(&self, hide_recent_default: bool) -> V<ListQuery> {
         let sort = match self.sort.as_deref().map(str::trim) {
-            None | Some("" | "size") => SortKey::Size,
+            None | Some("" | "severity") => SortKey::Severity,
+            Some("size") => SortKey::Size,
             Some("name") => SortKey::Name,
             Some("age") => SortKey::Age,
-            Some(_) => return Err(WebError::invalid("sort", "use name, size or age")),
+            Some(_) => {
+                return Err(WebError::invalid("sort", "use severity, name, size or age"));
+            }
         };
         let desc = match self.dir.as_deref().map(str::trim) {
             None | Some("") => sort != SortKey::Name,
@@ -291,6 +308,18 @@ impl ListQueryRaw {
             Some("folder") => KindFilter::Folder,
             Some("file") => KindFilter::File,
             Some(_) => return Err(WebError::invalid("kind", "use all, folder or file")),
+        };
+        let severity = match self.severity.as_deref().map(str::trim) {
+            None | Some("" | "all") => SeverityFilter::All,
+            Some("critical") => SeverityFilter::Critical,
+            Some("warning") => SeverityFilter::Warning,
+            Some("info") => SeverityFilter::Info,
+            Some(_) => {
+                return Err(WebError::invalid(
+                    "severity",
+                    "use critical, warning, info or all",
+                ));
+            }
         };
         let recent_days = match self.recent_days.as_deref().map(str::trim) {
             None | Some("") => None,
@@ -308,6 +337,7 @@ impl ListQueryRaw {
             hide_recent,
             recent_days,
             kind,
+            severity,
             page: bounded(self.page.as_deref(), "page", 1, 1, MAX_PAGE)?,
             per_page: bounded(
                 self.per_page.as_deref(),
@@ -667,8 +697,21 @@ mod tests {
         let q = ListQueryRaw::default().validate(true).unwrap();
         assert_eq!(
             (q.sort, q.desc, q.page, q.per_page, q.hide_recent),
-            (SortKey::Size, true, 1, DEFAULT_PER_PAGE, true)
+            (SortKey::Severity, true, 1, DEFAULT_PER_PAGE, true)
         );
+        assert_eq!(q.severity, SeverityFilter::All);
+        for (raw, want) in [
+            ("critical", SeverityFilter::Critical),
+            ("warning", SeverityFilter::Warning),
+            ("info", SeverityFilter::Info),
+            ("all", SeverityFilter::All),
+        ] {
+            let r = ListQueryRaw {
+                severity: Some(raw.into()),
+                ..ListQueryRaw::default()
+            };
+            assert_eq!(r.validate(true).unwrap().severity, want);
+        }
         let bad = |f: fn(&mut ListQueryRaw)| {
             let mut r = ListQueryRaw::default();
             f(&mut r);
@@ -677,6 +720,7 @@ mod tests {
         assert!(bad(|r| r.sort = Some("inode".into())));
         assert!(bad(|r| r.dir = Some("up".into())));
         assert!(bad(|r| r.kind = Some("pair".into())));
+        assert!(bad(|r| r.severity = Some("fatal".into())));
         assert!(bad(|r| r.page = Some("0".into())));
         assert!(bad(|r| r.page = Some("-1".into())));
         assert!(bad(|r| r.per_page = Some("201".into())));

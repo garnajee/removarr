@@ -75,6 +75,8 @@ pub struct MappingView {
     pub more: Option<String>,
     /// `(qBittorrent prefix, where it lands in removarr)`.
     pub rules: Vec<(String, String)>,
+    /// The failing paths are unknown until the next scan (a `mapping_errors` state without them).
+    pub rescan: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -84,6 +86,34 @@ pub struct PrefixRow {
     pub what: String,
     pub why: String,
     pub fix: String,
+}
+
+/// The configured mappings, as `(qBittorrent prefix, where it lands in removarr)`.
+fn mapping_rules(ctx: &Ctx, rules: &[PathMapRow]) -> Vec<(String, String)> {
+    rules
+        .iter()
+        .map(|r| {
+            let target = if r.parent_of_roots {
+                ctx.tr
+                    .fmt("service.mapping.parent_of", &[("roots", &r.target)])
+            } else {
+                r.target.clone()
+            };
+            (r.service_prefix.clone(), target)
+        })
+        .collect()
+}
+
+/// What the qBittorrent card unfolds into when the service answers but some torrents are
+/// listed as unmapped (their path lands in no scanned folder): the count and the mappings.
+fn unmapped_view(ctx: &Ctx, unmapped: u64, rules: &[PathMapRow]) -> MappingView {
+    MappingView {
+        summary: ctx.tn("service.mapping.unmapped_items", unmapped),
+        prefixes: Vec::new(),
+        more: None,
+        rules: mapping_rules(ctx, rules),
+        rescan: false,
+    }
 }
 
 fn mapping_view(
@@ -130,18 +160,8 @@ fn mapping_view(
         summary: ctx.tn("service.mapping.torrents", m.torrents),
         prefixes,
         more: (m.more > 0).then(|| ctx.tn("service.mapping.more", m.more)),
-        rules: rules
-            .iter()
-            .map(|r| {
-                let target = if r.parent_of_roots {
-                    ctx.tr
-                        .fmt("service.mapping.parent_of", &[("roots", &r.target)])
-                } else {
-                    r.target.clone()
-                };
-                (r.service_prefix.clone(), target)
-            })
-            .collect(),
+        rules: mapping_rules(ctx, rules),
+        rescan: true,
     }
 }
 
@@ -288,7 +308,7 @@ pub async fn show(ctx: Ctx, State(s): State<AppState>) -> Result<Response, WebEr
                     .filter(|c| c.critical > 0)
                     .map(|c| {
                         (
-                            format!("/issues/{}", c.category.as_str()),
+                            format!("/issues/{}?severity=critical", c.category.as_str()),
                             ctx.tr.t(category_key(c.category)).to_string(),
                             Some(c.critical),
                         )
@@ -305,10 +325,20 @@ pub async fn show(ctx: Ctx, State(s): State<AppState>) -> Result<Response, WebEr
             ReasonRow { text, links }
         })
         .collect();
+    // Torrents listed as unmapped while qBittorrent itself is fine: the card still shows them.
+    let unmapped = vm
+        .categories
+        .iter()
+        .find(|c| c.category == removarr_domain::issue::IssueCategory::UnmappedTorrent)
+        .map_or(0, |c| c.count);
     let services = vm
         .services
         .iter()
-        .map(|x| ServiceRow {
+        .map(|x| {
+            let extra = x.service == "qbittorrent" && x.mapping.is_none() && unmapped > 0;
+            (x, extra)
+        })
+        .map(|(x, extra)| ServiceRow {
             name: x.service.clone(),
             state: ctx.tr.t(service_state_key(x.state_key)),
             version: x.version.clone(),
@@ -324,22 +354,26 @@ pub async fn show(ctx: Ctx, State(s): State<AppState>) -> Result<Response, WebEr
                 _ => "alert-triangle",
             },
             observed_at: x.observed_at_iso.clone(),
-            problem: x.problem,
+            problem: x.problem || extra,
             detail: x.detail.clone().filter(|_| x.state_key == "unavailable"),
-            help: x
-                .problem
-                .then(|| ctx.tr.t(service_help_key(x.state_key)).to_string()),
-            issues_link: (x.state_key == "mapping_errors").then(|| {
+            help: if extra && !x.problem {
+                Some(ctx.tr.t("service.help.unmapped_torrents").to_string())
+            } else {
+                x.problem
+                    .then(|| ctx.tr.t(service_help_key(x.state_key)).to_string())
+            },
+            issues_link: (x.state_key == "mapping_errors" || extra).then(|| {
                 let c = removarr_domain::issue::IssueCategory::UnmappedTorrent;
                 (
                     format!("/issues/{}", c.as_str()),
                     ctx.tr.t(category_key(c)).to_string(),
                 )
             }),
-            mapping: x
-                .mapping
-                .as_ref()
-                .map(|m| mapping_view(&ctx, m, &s.settings.qbit_path_map)),
+            mapping: match &x.mapping {
+                Some(m) => Some(mapping_view(&ctx, m, &s.settings.qbit_path_map)),
+                None if extra => Some(unmapped_view(&ctx, unmapped, &s.settings.qbit_path_map)),
+                None => None,
+            },
         })
         .collect();
     let view = DashboardView {
