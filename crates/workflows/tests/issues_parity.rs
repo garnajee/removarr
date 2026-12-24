@@ -663,3 +663,60 @@ fn the_local_permission_rule_equals_the_fs_adapter_on_the_fixture() {
         }
     }
 }
+
+fn owned_by(
+    uid: u32,
+    gid: u32,
+    mode: u32,
+) -> impl FnOnce(&mut removarr_domain::fs::EntrySignature) {
+    move |s| {
+        s.uid = uid;
+        s.gid = gid;
+        s.mode = mode;
+    }
+}
+
+#[test]
+fn the_local_permission_rule_equals_the_fs_adapter_on_owner_and_mode_mixes() {
+    use removarr_workflows::issues::permission_findings;
+    // The NAS case: removarr runs as 1030:100; other entries belong to root or to 1026:100.
+    let mut inv = Inv::new(completed())
+        .file("open.mkv", 2, 10)
+        .with("open.mkv", owned_by(0, 0, 0o777))
+        .file("ro.mkv", 3, 10)
+        .with("ro.mkv", owned_by(1026, 100, 0o644))
+        .file("mine.mkv", 4, 10)
+        .with("mine.mkv", owned_by(1030, 0, 0o444))
+        .dir("locked", 5)
+        .with("locked", owned_by(1026, 100, 0o755))
+        .file("locked/a.mkv", 6, 10)
+        .with("locked/a.mkv", owned_by(1026, 100, 0o664))
+        .dir("shared", 7)
+        .with("shared", owned_by(0, 100, 0o775))
+        .file("shared/b.mkv", 8, 10)
+        .with("shared/b.mkv", owned_by(0, 0, 0o600))
+        .dir("empty", 9)
+        .with("empty", owned_by(0, 0, 0o700))
+        .build();
+    if let Some(r) = inv.root_sig.as_mut() {
+        owned_by(1030, 100, 0o755)(r);
+    }
+    let key = |f: &removarr_domain::fs::PermissionFinding| format!("{:?}", (&f.path, &f.kind));
+    for owner in [(1030, 100), (1026, 100), (0, 0)] {
+        let mut ours = permission_findings(&inv, owner);
+        let mut theirs = removarr_fs::perm::findings(&inv, owner);
+        ours.sort_by_key(key);
+        theirs.sort_by_key(key);
+        assert_eq!(ours, theirs, "{owner:?}");
+    }
+    // A root:root 0777 file, a group-writable folder and an empty locked folder are fine.
+    let flagged: BTreeSet<String> = permission_findings(&inv, (1030, 100))
+        .iter()
+        .map(|f| f.path.rel.as_str().to_string())
+        .collect();
+    let expected: BTreeSet<String> = ["locked", "mine.mkv", "ro.mkv", "shared/b.mkv"]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+    assert_eq!(flagged, expected);
+}

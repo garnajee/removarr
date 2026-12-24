@@ -474,6 +474,14 @@ fn keys_built_in_rust_and_domain_codes_have_translations() {
     let (en, fr) = (json_en(), json_fr());
     let mut keys: Vec<String> = FLASH_CODES.iter().map(|(_, k)| (*k).to_string()).collect();
     keys.extend(crate::handlers::help::keys());
+    // Built by the issue detail (server-side fix) and the plan failure lines.
+    for k in [
+        "issues.fix.need_dir",
+        "issues.fix.need_file",
+        "blocker.permission_denied_hint",
+    ] {
+        keys.push(k.to_string());
+    }
     for c in IssueCategory::ALL {
         for o in [
             Outcome::Consolidate,
@@ -485,6 +493,7 @@ fn keys_built_in_rust_and_domain_codes_have_translations() {
                 vec![],
                 vec!["Recent".to_string()],
                 vec!["Sample".to_string()],
+                vec!["PermissionDenied".to_string()],
             ] {
                 let a = crate::handlers::issues::advice(c, o, &b);
                 keys.push(a.label.to_string());
@@ -1684,4 +1693,106 @@ async fn glossary_lists_every_term_and_filters_ignoring_case_and_accents() {
     // the live search swaps only the results
     let (_, _, frag) = fetch(&w, "/help?q=inode", "en", true).await;
     assert!(frag.contains("id=\"help-results\"") && !frag.contains("<html"));
+}
+
+// ---- permission items removarr cannot fix --------------------------------------------------------
+
+#[test]
+fn host_commands_quote_paths_for_sh() {
+    use crate::handlers::issues::sh_quote;
+    assert_eq!(sh_quote("/data/completed/a b"), "'/data/completed/a b'");
+    assert_eq!(sh_quote("it's"), r"'it'\''s'");
+    assert_eq!(sh_quote("$(rm -rf /);`x`"), "'$(rm -rf /);`x`'");
+    assert_eq!(sh_quote(""), "''");
+}
+
+/// A permission row as the read model gives it, with the owner and mode the scan recorded.
+fn permission_row(id: &str, name: &str, stat: &str, blockers: &[&str]) -> IssueRowVm {
+    let mut r = row(id, name, IssueCategory::Permission, false);
+    r.blockers = blockers.iter().map(|b| (*b).to_string()).collect();
+    r.evidence = vec![EvidenceVm {
+        kind: "note",
+        summary: format!("permission:stat:{stat}"),
+        provenance: "filesystem",
+        observed_at: NOW,
+        observed_at_iso: "2023-11-14T22:13:20.000Z".into(),
+        current: true,
+        completeness: CompletenessVm {
+            state: "complete",
+            missing: vec![],
+        },
+    }];
+    r
+}
+
+#[tokio::test]
+async fn a_permission_item_removarr_does_not_own_shows_the_server_command() {
+    let w = World::new(Arc::new(AllowGuard));
+    {
+        let mut o = w.read.over.lock().unwrap();
+        o.rows = Some(vec![
+            permission_row(
+                ID_A,
+                "Show's Folder",
+                "dir:1026:100:0755",
+                &["PermissionDenied"],
+            ),
+            permission_row(ID_B, "Root.mkv", "file:0:0:0640", &["PermissionDenied"]),
+            permission_row(
+                "cccccccccccccccccccccccccccccccc",
+                "Mine.mkv",
+                "file:1030:100:0444",
+                &[],
+            ),
+        ]);
+    }
+    // A folder of removarr's group: adding the group bits on the server is enough.
+    let d = page(&w, &format!("/issues/permission/{ID_A}")).await;
+    assert!(d.contains(&en("advice.fix_outside")) && d.contains(&en("advice.why.fix_outside")));
+    assert!(d.contains(&en("issues.fix.title")) && d.contains(&en("issues.fix.path_note")));
+    assert!(d.contains("<code translate=\"no\">1026:100</code>"));
+    assert!(d.contains("<code translate=\"no\">0755</code>"));
+    let need = Tr::new(Locale::En).fmt("issues.fix.need_dir", &[("owner", "1030:100")]);
+    assert!(d.contains(&esc(&need)), "{d}");
+    let cmd = r"chmod g+wx '/data/completed/Show'\''s Folder'";
+    assert!(
+        d.contains(&format!(
+            "<pre><code translate=\"no\">{}</code></pre>",
+            esc(cmd)
+        )),
+        "{d}"
+    );
+    // FixMode is offered but never recommended for it.
+    assert!(!d.contains(&format!(
+        "{} {}",
+        en("action.fix_mode"),
+        en("advice.option")
+    )));
+    assert!(!d.contains("chown"));
+    // Another group: the owner changes, to removarr's identity.
+    let d = page(&w, &format!("/issues/permission/{ID_B}")).await;
+    assert!(
+        d.contains(&esc("chown 1030:100 '/data/completed/Root.mkv'")),
+        "{d}"
+    );
+    let need = Tr::new(Locale::En).fmt("issues.fix.need_file", &[("owner", "1030:100")]);
+    assert!(d.contains(&esc(&need)));
+    // An entry removarr owns: its own targeted mode fix is recommended, no server command.
+    let d = page(&w, "/issues/permission/cccccccccccccccccccccccccccccccc").await;
+    assert!(d.contains(&format!(
+        "{} {}",
+        en("action.fix_mode"),
+        en("advice.option")
+    )));
+    assert!(!d.contains(&en("issues.fix.title")) && !d.contains("<pre>"));
+    // The list shows the blocker and the advice side by side.
+    let list = page(&w, "/issues/permission").await;
+    assert!(list.contains(&format!(
+        "{} {}",
+        en("advice.short"),
+        en("advice.fix_outside")
+    )));
+    // French page: translated, same command.
+    let (_, _, fr_body) = fetch(&w, &format!("/issues/permission/{ID_A}"), "fr", false).await;
+    assert!(fr_body.contains(&fr("issues.fix.title")) && fr_body.contains(&esc(cmd)));
 }

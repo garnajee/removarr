@@ -12,6 +12,7 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use removarr_domain::error::{DomainError, ErrorClass, PortError};
+use removarr_domain::issue::Blocker;
 use removarr_jobs::JobError;
 use removarr_workflows::plans::{PlanError, SelectionFault};
 
@@ -153,6 +154,19 @@ fn domain_key(e: &DomainError) -> Option<&'static str> {
     })
 }
 
+/// Blocker codes of one item, each once and in order: the text is per code, so two reasons
+/// with the same code would read as the same label twice.
+pub(crate) fn unique_codes(blockers: &[Blocker]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for b in blockers {
+        let code = format!("{:?}", b.code);
+        if !out.contains(&code) {
+            out.push(code);
+        }
+    }
+    out
+}
+
 /// Safe mapping of a plan-engine error. Blocked items keep their subject key and blocker codes
 /// only (blocker detail text is not rendered).
 #[must_use]
@@ -174,7 +188,7 @@ pub fn plan_failure(e: &PlanError) -> UseCaseError {
                 .iter()
                 .map(|(s, bs)| ExcludedItem {
                     subject: s.as_str().to_string(),
-                    blockers: bs.iter().map(|b| format!("{:?}", b.code)).collect(),
+                    blockers: unique_codes(bs),
                 })
                 .collect(),
             log_detail: log,
@@ -252,14 +266,21 @@ fn detail_line(tr: &Tr, raw: &str) -> String {
     if let Some((_, key)) = PROBLEMS.iter().find(|(en, _)| *en == tail) {
         return format!("{head}: {}", tr.t(key));
     }
-    let blockers: Vec<String> = tail
-        .split(", ")
+    let codes: Vec<&str> = tail.split(", ").collect();
+    let blockers: Vec<String> = codes
+        .iter()
         .map(|b| {
             tr.get(&format!("blocker.{}", crate::handlers::snake(b)))
-                .map_or_else(|| b.to_string(), str::to_string)
+                .map_or_else(|| (*b).to_string(), str::to_string)
         })
         .collect();
-    format!("{head}: {}", blockers.join(", "))
+    let mut line = format!("{head}: {}", blockers.join(", "));
+    // A permission item removarr does not own is fixed on the server: its page says how.
+    if codes.contains(&"PermissionDenied") {
+        line.push_str(" - ");
+        line.push_str(tr.t("blocker.permission_denied_hint"));
+    }
+    line
 }
 
 /// The error as shown to the user, in the request language (error page and form summaries).
@@ -415,6 +436,36 @@ mod tests {
         );
         assert_eq!(detail_line(&fr, "no separator"), "no separator");
         assert_eq!(detail_line(&fr, "s: Unknown Thing"), "s: Unknown Thing");
+    }
+
+    #[test]
+    fn a_blocker_code_is_shown_once_per_item_with_the_permission_hint() {
+        let e = PlanError::NothingPlannable {
+            excluded: vec![(
+                SubjectKey("p:completed:Locked".into()),
+                vec![
+                    Blocker::new(BlockerCode::PermissionDenied, "not offered"),
+                    Blocker::new(BlockerCode::Recent, "too recent"),
+                    Blocker::new(BlockerCode::PermissionDenied, "not the owner"),
+                ],
+            )],
+        };
+        let u = plan_failure(&e);
+        assert_eq!(
+            u.excluded[0].blockers,
+            vec!["PermissionDenied".to_string(), "Recent".to_string()]
+        );
+        for l in Locale::ALL {
+            let tr = Tr::new(l);
+            let line = WebError::from(u.clone()).summary(&tr).details[0].clone();
+            assert_eq!(line.matches(tr.t("blocker.permission_denied")).count(), 1);
+            assert!(
+                line.ends_with(tr.t("blocker.permission_denied_hint")),
+                "{line}"
+            );
+        }
+        let tr = Tr::new(Locale::En);
+        assert!(!detail_line(&tr, "s: Recent").contains(tr.t("blocker.permission_denied_hint")));
     }
 
     #[test]

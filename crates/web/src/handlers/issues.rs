@@ -79,7 +79,8 @@ pub struct Advice {
     pub label: &'static str,
     /// Key of the one-sentence reason (for a blocked item, the glossary text of its blocker).
     pub why: String,
-    /// A refusing blocker holds the item (the row then shows the blocker, not the advice).
+    /// A refusing blocker holds the item (the row then shows the blocker, not the advice). A
+    /// permission item to fix on the server shows both.
     pub blocked: bool,
 }
 
@@ -99,6 +100,11 @@ pub(crate) fn advice(category: IssueCategory, outcome: Outcome, blockers: &[Stri
         why: why.to_string(),
         blocked: false,
     };
+    // An entry removarr does not own: neither its mode nor its owner can change from here, the
+    // fix is on the server (the item page shows the command).
+    if category == C::Permission && blockers.iter().any(|b| b == "PermissionDenied") {
+        return none("advice.fix_outside", "advice.why.fix_outside");
+    }
     // `ArrHardlinksDisabled` is a warning, not a refusal (domain `has_refusal`).
     if let Some(b) = blockers
         .iter()
@@ -229,6 +235,84 @@ pub struct DetailView {
     pub annex_close_end: usize,
     /// What stored plans would do (or did) to this item, one row per planned action.
     pub planned: Vec<PlannedRow>,
+    /// The server-side fix of a permission item removarr cannot fix itself.
+    pub fix: Option<HostFix>,
+}
+
+/// What is wrong with an entry removarr does not own, and the command to run on the server
+/// (removarr never changes an owner, and only the owner of an entry can change its mode).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostFix {
+    /// `uid:gid` of the entry, as scanned.
+    pub owner: String,
+    /// Mode of the entry, octal.
+    pub mode: String,
+    /// What removarr's identity needs, translated.
+    pub need: String,
+    /// The shell command, with the path as removarr sees it.
+    pub command: String,
+}
+
+/// `text` as one `sh` word: single quotes, an embedded `'` written `'\''`.
+pub(crate) fn sh_quote(text: &str) -> String {
+    format!("'{}'", text.replace('\'', r"'\''"))
+}
+
+/// The server-side fix of a permission item removarr refuses (it does not own the entry), from
+/// the owner and mode the scan recorded. `None` for any other item, or when the scan recorded
+/// no owner and mode for it.
+pub(crate) fn host_fix(
+    tr: &crate::i18n::Tr,
+    row: &IssueRowVm,
+    expected_owner: (u32, u32),
+    root_paths: &[(String, String)],
+) -> Option<HostFix> {
+    if row.category != IssueCategory::Permission
+        || !row.blockers.iter().any(|b| b == "PermissionDenied")
+    {
+        return None;
+    }
+    let stat = row
+        .evidence
+        .iter()
+        .find_map(|e| e.summary.strip_prefix("permission:stat:"))?;
+    let mut parts = stat.split(':');
+    let (kind, uid, gid, mode) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
+    let gid: u32 = gid.parse().ok()?;
+    let first = row.paths.first()?;
+    let (root, rel) = first.split_once(':').unwrap_or((first.as_str(), ""));
+    let (_, base) = root_paths.iter().find(|(id, _)| id == root)?;
+    let path = if rel.is_empty() {
+        base.clone()
+    } else {
+        format!("{base}/{rel}")
+    };
+    let dir = kind == "dir";
+    let (euid, egid) = expected_owner;
+    // Same group: adding the group bits is enough; otherwise the entry changes owner.
+    let command = if gid == egid {
+        format!(
+            "chmod g+{} {}",
+            if dir { "wx" } else { "rw" },
+            sh_quote(&path)
+        )
+    } else {
+        format!("chown {euid}:{egid} {}", sh_quote(&path))
+    };
+    let identity = format!("{euid}:{egid}");
+    Some(HostFix {
+        owner: format!("{uid}:{gid}"),
+        mode: mode.to_string(),
+        need: tr.fmt(
+            if dir {
+                "issues.fix.need_dir"
+            } else {
+                "issues.fix.need_file"
+            },
+            &[("owner", &identity)],
+        ),
+        command,
+    })
 }
 
 /// One line of the annex tree: a directory or a file at `depth` below the folder.
@@ -777,6 +861,12 @@ pub async fn detail(
                 torrents: p.torrents,
             })
             .collect(),
+        fix: host_fix(
+            &ctx.tr,
+            &row,
+            s.settings.expected_owner,
+            &s.settings.root_paths,
+        ),
         row,
     };
     Ok(render(

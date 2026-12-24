@@ -701,6 +701,8 @@ impl World {
                     target: "completed:movies".into(),
                     parent_of_roots: false,
                 }],
+                expected_owner: (1030, 100),
+                root_paths: vec![("completed".into(), "/data/completed".into())],
             }),
         };
         Self {

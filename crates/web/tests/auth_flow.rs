@@ -270,6 +270,8 @@ impl World {
                 arr_grab: false,
                 configured_services: vec![],
                 qbit_path_map: vec![],
+                expected_owner: (1000, 1000),
+                root_paths: vec![],
             }),
         };
         Self {

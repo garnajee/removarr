@@ -639,6 +639,35 @@ fn fix_mode_adds_owner_bits_only_on_entries_the_process_owns() {
 }
 
 #[test]
+fn fix_mode_on_an_entry_owned_by_another_user_reports_permission_denied_once() {
+    let m = media();
+    let mut o = world();
+    o.inventories[1] = Inv::new(m.clone())
+        .dir("theirs", 5)
+        .with("theirs", |s| s.uid = 4242)
+        .file("theirs/x.mkv", 11, 10)
+        .build();
+    let i = input(&o);
+    let subject = sub(&rp(&m, "theirs"));
+    assert!(
+        issue(&i, C::Permission, &subject)
+            .blockers
+            .iter()
+            .any(|b| b.code == B::PermissionDenied),
+        "the issue carries the refusal"
+    );
+    let id = id_of(&i, C::Permission, &subject);
+    let r = build(&i, &live(), &req(C::Permission, vec![id], A::FixMode));
+    let codes = excluded_codes(&r);
+    let (_, item) = codes.iter().find(|(s, _)| s == &subject).unwrap();
+    assert_eq!(
+        item.iter().filter(|c| **c == B::PermissionDenied).count(),
+        1,
+        "{item:?}"
+    );
+}
+
+#[test]
 fn unfinished_or_erroring_scan_areas_and_unknown_ownership_block_deletions() {
     let c = completed();
     let mut o = world();

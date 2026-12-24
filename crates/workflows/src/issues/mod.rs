@@ -45,7 +45,7 @@ pub use index::{
     mapping_error_prefixes, mapping_faults, protection,
 };
 pub use input::{ArrObservation, IssueSettings, Observation, QbitObservation};
-pub use perm::{can_modify_dir, permission_findings};
+pub use perm::{can_modify_dir, can_rw_file, permission_findings};
 pub use scope::{Perimeter, QbitPerimeter, RootPerimeter, perimeter};
 
 use ctx::Ctx;

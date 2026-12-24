@@ -187,7 +187,7 @@ pub(crate) fn plan_view(
             .iter()
             .map(|(s, bs)| ExcludedRow {
                 subject: s.as_str().to_string(),
-                blockers: bs.iter().map(|b| format!("{:?}", b.code)).collect(),
+                blockers: crate::error::unique_codes(bs),
             })
             .collect(),
         warnings: p.warnings.iter().map(|b| format!("{:?}", b.code)).collect(),

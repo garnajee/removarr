@@ -7,6 +7,17 @@
 {% if v.row.ignored %}<span class="pill">{{ ctx.tr.t("ignore.is_ignored") }}</span>{% endif %}</p>
 {% if !v.row.ignored %}<div class="advice-box" role="note"><p><strong>{{ ctx.tr.t("advice.title") }}</strong> {{ ctx.tr.t(v.view.advice.label) }}</p>
 <p class="tag">{{ ctx.tr.t(v.view.advice.why.as_str()) }}</p></div>{% endif %}
+{% if let Some(f) = v.fix %}<section class="host-fix" aria-labelledby="fix-title">
+<h2 id="fix-title">{{ ctx.tr.t("issues.fix.title") }}</h2>
+<dl class="facts">
+<dt>{{ ctx.tr.t("issues.fix.owner") }}</dt><dd><code translate="no">{{ f.owner }}</code></dd>
+<dt>{{ ctx.tr.t("issues.fix.mode") }}</dt><dd><code translate="no">{{ f.mode }}</code></dd>
+<dt>{{ ctx.tr.t("issues.fix.need") }}</dt><dd>{{ f.need }}</dd>
+</dl>
+<p>{{ ctx.tr.t("issues.fix.run_on_host") }}</p>
+<pre><code translate="no">{{ f.command }}</code></pre>
+<p class="tag">{{ ctx.tr.t("issues.fix.path_note") }}</p>
+</section>{% endif %}
 <h2>{{ ctx.tr.t("issues.col.blockers") }}</h2>
 {% if v.row.blockers.is_empty() %}<p class="panel-ok">{{ ctx.tr.t("blocker.none") }}</p>
 {% else %}<div class="panel-danger" role="note"><p><strong>{{ ctx.tn("issues.blockers_pill", v.row.blockers.len()) }}</strong> {{ ctx.tr.t("blocker.excluded_note") }}</p>

@@ -10,7 +10,7 @@ use removarr_domain::fs::{
 use removarr_domain::path::{RootId, RootedPath};
 use removarr_domain::ports::FsInventory;
 use removarr_domain::time::MtimeNs;
-use removarr_fs::perm::{can_modify_dir, findings};
+use removarr_fs::perm::{can_modify_dir, can_rw_file, findings};
 use removarr_testkit::fixture::ParityFixture;
 
 fn dir_sig(uid: u32, gid: u32, mode: u32) -> EntrySignature {
@@ -75,7 +75,7 @@ fn base_fixture_flags_only_the_read_only_parent_of_fx33() {
 }
 
 #[test]
-fn v5_wrong_expected_owner_flags_every_entry() {
+fn v5_wrong_expected_owner_flags_only_what_it_cannot_access() {
     let fx = ParityFixture::build().unwrap();
     let wrong = fx.apply_v5_expected_owner().unwrap();
     let real = fx.creator_ids().unwrap();
@@ -87,15 +87,34 @@ fn v5_wrong_expected_owner_flags_every_entry() {
         .iter()
         .filter(|f| matches!(f.kind, PermissionKind::OwnerMismatch { .. }))
         .collect();
-    // Every regular file and directory plus the root; symlinks are not owner-checked.
-    let expected = count(&inv, EntryKind::File) + count(&inv, EntryKind::Dir) + 1;
-    assert_eq!(mismatches.len(), expected);
     assert!(mismatches.iter().all(|f| f.kind
         == PermissionKind::OwnerMismatch {
             uid: real.0,
             gid: real.1
         }));
-    // Directories owned by a different user (mode 0755, other class: r-x) cannot be modified.
+    // A file is flagged when the identity cannot read and write it; a directory when it has
+    // content and cannot be modified. Symlinks are never owner-checked.
+    let parents: std::collections::BTreeSet<_> = inv
+        .entries
+        .iter()
+        .filter_map(|e| e.path.rel.parent())
+        .collect();
+    for e in &inv.entries {
+        let expected = match e.sig.kind {
+            EntryKind::File => !can_rw_file(&e.sig, wrong.0, wrong.1),
+            EntryKind::Dir => {
+                parents.contains(&e.path.rel) && !can_modify_dir(&e.sig, wrong.0, wrong.1)
+            }
+            EntryKind::Symlink | EntryKind::Other => false,
+        };
+        assert_eq!(
+            mismatches.iter().any(|f| f.path == e.path),
+            expected,
+            "{}",
+            e.path
+        );
+    }
+    // Directories owned by a different user (mode 0755, group class: r-x) cannot be modified.
     if wrong.0 != 0 {
         assert!(
             found
@@ -171,4 +190,81 @@ fn owner_file_without_owner_write_bit_is_flagged() {
     let found = findings(&inv, (1000, 1000));
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].kind, PermissionKind::NotWritableByOwner);
+}
+
+#[test]
+fn file_access_uses_the_first_matching_permission_class() {
+    let file = |uid, gid, mode| {
+        let mut s = dir_sig(uid, gid, mode);
+        s.kind = EntryKind::File;
+        s
+    };
+    // Expected identity 1030:100 (the NAS case).
+    assert!(can_rw_file(&file(0, 0, 0o777), 1030, 100));
+    assert!(can_rw_file(&file(1026, 100, 0o664), 1030, 100));
+    assert!(!can_rw_file(&file(1026, 100, 0o644), 1030, 100));
+    assert!(!can_rw_file(&file(0, 0, 0o644), 1030, 100));
+    assert!(can_rw_file(&file(1030, 5, 0o600), 1030, 100));
+    // Read without write, write without read, owner class wins over the other class.
+    assert!(!can_rw_file(&file(1030, 100, 0o444), 1030, 100));
+    assert!(!can_rw_file(&file(1030, 100, 0o200), 1030, 100));
+    assert!(!can_rw_file(&file(1030, 100, 0o077), 1030, 100));
+    assert!(can_rw_file(&file(5, 5, 0o000), 0, 0));
+}
+
+#[test]
+fn an_owner_difference_with_access_is_not_a_finding() {
+    let root = RootId::completed();
+    let mk = |rel: &str, sig: EntrySignature| removarr_domain::fs::FsEntry {
+        path: RootedPath::parse(root.as_str(), rel).unwrap(),
+        sig,
+        allocated: 0,
+        symlink_target: None,
+    };
+    let file = |uid, gid, mode| {
+        let mut s = dir_sig(uid, gid, mode);
+        s.kind = EntryKind::File;
+        s
+    };
+    let inv = RootInventory {
+        root: root.clone(),
+        root_sig: Some(dir_sig(0, 0, 0o777)),
+        entries: vec![
+            mk("open.mkv", file(0, 0, 0o777)),
+            mk("shared", dir_sig(1026, 100, 0o775)),
+            mk("shared/ok.mkv", file(1026, 100, 0o664)),
+            mk("locked", dir_sig(1026, 100, 0o755)),
+            mk("locked/ro.mkv", file(1026, 100, 0o644)),
+            mk("empty", dir_sig(0, 0, 0o755)),
+        ],
+        errors: vec![],
+        protected: vec![],
+        finished: true,
+    };
+    let at = |rel: &str| RootedPath::parse(root.as_str(), rel).unwrap();
+    let mut found = findings(&inv, (1030, 100));
+    found.sort_by_key(|f| format!("{:?}", (&f.path, &f.kind)));
+    let mut expected = vec![
+        PermissionFinding {
+            path: at("locked"),
+            kind: PermissionKind::OwnerMismatch {
+                uid: 1026,
+                gid: 100,
+            },
+        },
+        PermissionFinding {
+            path: at("locked"),
+            kind: PermissionKind::ParentNotWritable,
+        },
+        PermissionFinding {
+            path: at("locked/ro.mkv"),
+            kind: PermissionKind::OwnerMismatch {
+                uid: 1026,
+                gid: 100,
+            },
+        },
+    ];
+    expected.sort_by_key(|f| format!("{:?}", (&f.path, &f.kind)));
+    // root:root 0777 file, group-writable folder and file, empty locked folder: nothing.
+    assert_eq!(found, expected);
 }
