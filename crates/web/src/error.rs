@@ -78,6 +78,10 @@ impl WebError {
         let detail = removarr_reporting::redact::sanitize(log_detail);
         if status.is_server_error() || *class == ErrorClass::Confinement {
             tracing::warn!(correlation = %e.correlation, class = ?class, detail = %detail, "request failed");
+        } else if *class == ErrorClass::NotFound {
+            // Unknown paths are routine (a browser asking for `/favicon.ico`, a stale link):
+            // kept out of the info-level log buffer.
+            tracing::debug!(correlation = %e.correlation, class = ?class, detail = %detail, "request refused");
         } else {
             tracing::info!(correlation = %e.correlation, class = ?class, detail = %detail, "request refused");
         }
@@ -312,7 +316,10 @@ impl WebError {
             ("/jobs", "nav.jobs"),
             ("/history", "nav.history"),
             ("/plans", "nav.plans"),
+            ("/auto", "nav.auto"),
             ("/stats", "nav.stats"),
+            ("/logs", "nav.logs"),
+            ("/help", "nav.help"),
         ]
         .into_iter()
         .map(|(href, key)| (href, tr.t(key)))

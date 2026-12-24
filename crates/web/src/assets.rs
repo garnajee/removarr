@@ -1,5 +1,5 @@
-//! Embedded static assets served at `/static/{file}` (architecture 12.4): the pinned HTMX file
-//! and the first-party stylesheet. Nothing is read from disk at run time and there is no
+//! Embedded static assets served at `/static/{file}` (architecture 12.4): the pinned HTMX file,
+//! the first-party stylesheet and the icon. Nothing is read from disk at run time and there is no
 //! first-party JavaScript. The CSP allows `script-src 'self'`, so both are same-origin files.
 
 use axum::extract::Path;
@@ -15,9 +15,12 @@ pub const HTMX_SRI: &str =
     "sha384-HGfztofotfshcF7+8n44JQL2oJmowVChPTg48S+jvZoztPfvwD79OC/LTtG6dMp+";
 /// Stylesheet file name (revalidated on every load).
 pub const CSS_FILE: &str = "app.css";
+/// Page icon (`<link rel="icon">`), so browsers stop asking for `/favicon.ico`.
+pub const ICON_FILE: &str = "favicon.svg";
 
 static HTMX: &[u8] = include_bytes!("../static/vendor/htmx-2.0.4.min.js");
 static CSS: &[u8] = include_bytes!("../static/app.css");
+static ICON: &[u8] = include_bytes!("../static/favicon.svg");
 
 /// The bytes and content type of an embedded asset.
 #[must_use]
@@ -25,6 +28,7 @@ pub fn lookup(file: &str) -> Option<(&'static [u8], &'static str)> {
     match file {
         HTMX_FILE => Some((HTMX, "text/javascript; charset=utf-8")),
         CSS_FILE => Some((CSS, "text/css; charset=utf-8")),
+        ICON_FILE => Some((ICON, "image/svg+xml")),
         _ => None,
     }
 }
@@ -88,5 +92,13 @@ mod tests {
     fn unknown_files_are_not_served() {
         assert!(lookup("../Cargo.toml").is_none());
         assert!(lookup("app.js").is_none());
+    }
+
+    #[test]
+    fn icon_is_a_plain_svg() {
+        let (bytes, ctype) = lookup(ICON_FILE).unwrap();
+        let svg = std::str::from_utf8(bytes).unwrap();
+        assert_eq!(ctype, "image/svg+xml");
+        assert!(svg.starts_with("<svg") && !svg.contains("<script") && !svg.contains("href"));
     }
 }

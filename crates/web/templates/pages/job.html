@@ -1,3 +1,3 @@
 {% extends "base.html" %}
-{% block title %}{{ v.row.label }} - {{ ctx.tr.t("app.name") }}{% endblock %}
+{% block title %}{{ ctx.job_title(v.row.label) }} - {{ ctx.tr.t("app.name") }}{% endblock %}
 {% block content %}{% include "fragments/job.html" %}{% endblock %}

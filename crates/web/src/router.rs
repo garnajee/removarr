@@ -124,6 +124,8 @@ pub fn build(state: AppState) -> Router {
 
     let pages = Router::new()
         .route("/", get(dashboard::show))
+        // The issue categories are listed on the dashboard.
+        .route("/issues", get(|| async { Redirect::to("/") }))
         .route("/issues/{category}", get(issues::list))
         .route("/issues/{category}/{issue_id}", get(issues::detail))
         .route("/ignored", get(issues::ignored))

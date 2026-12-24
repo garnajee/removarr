@@ -36,6 +36,7 @@
 <dt>{{ ctx.tr.t("plan.expires_at") }}</dt><dd><time datetime="{{ v.expires_at }}">{{ ctx.local(v.expires_at) }}</time></dd>
 <dt>{{ ctx.tr.t("plan.max_tier") }}</dt><dd>{{ ctx.coded("tier", v.max_tier) }}</dd>
 </dl>
+{% if !v.jobs.is_empty() %}<h3>{{ ctx.tr.t("plan.jobs") }}</h3><ul>{% for j in v.jobs %}<li><a href="/jobs/{{ j.0 }}">{{ j.1 }}</a> <span class="pill">{{ ctx.coded("job_status", j.2) }}</span></li>{% endfor %}</ul>{% endif %}
 {% if let Some(r) = v.report %}
 <h2>{{ ctx.tr.t("plan.results") }}</h2>
 <dl class="facts">
@@ -44,8 +45,9 @@
 </dl>
 {% if !v.observed.is_empty() %}<h3>{{ ctx.tr.t("plan.observed") }}</h3><p class="tag">{{ ctx.tr.t("gain.observed_help") }}</p>
 <ul>{% for o in v.observed %}<li><code translate="no">{{ o.0 }}</code>: {{ o.1 }}</li>{% endfor %}</ul>{% endif %}
-<ul class="cards">{% for a in r.actions %}<li class="card"><strong>#{{ a.index }} {{ ctx.coded("kind", a.kind) }}</strong>: {{ ctx.coded("outcome", a.outcome.key) }}</li>{% endfor %}</ul>
-{% if !r.remaining.is_empty() %}<h3>{{ ctx.tr.t("plan.remaining") }}</h3><ul class="cards">{% for x in r.remaining %}<li class="card incomplete">#{{ x.index }} {{ ctx.coded("kind", x.kind) }}: {{ ctx.coded("next_step", x.next_step) }}</li>{% endfor %}</ul>{% endif %}
+<ul class="cards">{% for a in v.results %}<li class="card"><strong>#{{ a.index }} {{ a.kind }}</strong>: {{ a.outcome }}{% if !a.reasons.is_empty() %}<ul>{% for b in a.reasons %}<li>{{ b.0 }}{% if !b.1.is_empty() %} <span class="muted">{{ b.1 }}</span>{% endif %}</li>{% endfor %}</ul>{% endif %}</li>{% endfor %}</ul>
+{% if !v.collateral.is_empty() %}<p>{{ v.collateral_text }}</p><details><summary>{{ ctx.tr.t("plan.collateral_list") }}</summary><ul>{% for x in v.collateral %}<li>{{ x }}</li>{% endfor %}</ul></details>{% endif %}
+{% if !r.remaining.is_empty() %}<h3>{{ ctx.tr.t("plan.remaining") }}</h3><ul class="cards">{% for x in v.remaining %}<li class="card incomplete"><strong>{{ x.0 }}</strong>: {{ x.1 }}</li>{% endfor %}</ul>{% endif %}
 {% if !v.differences.is_empty() %}<ul>{% for d in v.differences %}<li>{{ d }}</li>{% endfor %}</ul>{% endif %}
 {% endif %}
 {% if v.can_approve %}<p><a class="btn primary" href="/plans/{{ v.id }}/confirm">{{ ctx.tr.t("command.review_and_approve") }}</a></p><p class="tag">{{ ctx.tr.t("confirm.approve_not_execute") }}</p>{% endif %}
