@@ -29,7 +29,9 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 # ---- runtime -----------------------------------------------------------------------------------
 FROM alpine:${ALPINE_VERSION} AS runtime
 # ffprobe ships in the ffmpeg package. No shell login, no extra tools beyond busybox.
-RUN apk add --no-cache ffmpeg \
+# `apk upgrade` pulls the security fixes published since the base image was built (Trivy gate).
+RUN apk upgrade --no-cache \
+    && apk add --no-cache ffmpeg \
     && mkdir -p /config \
     && chmod 1777 /config
 # /config must stay 1777 (sticky, like /tmp): the runtime uid is chosen by `user:` and is unknown
