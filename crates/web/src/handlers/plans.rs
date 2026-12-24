@@ -15,7 +15,7 @@ use axum_extra::extract::{Form, FormRejection};
 use removarr_domain::ids::PlanId;
 use removarr_domain::jobs::JobKind;
 use removarr_domain::plan::{ActionTarget, PlanMode, PlanStatus};
-use removarr_reporting::{PlanListQuery, PlanReportVm};
+use removarr_reporting::{ActionReportVm, PlanListQuery, PlanReportVm};
 use removarr_workflows::plans::{PlanPreview, PlanRequest};
 
 use super::{Cmd, Ctx, bytes, iso, parse_form, render, see_other_flash, signed_bytes};
@@ -35,6 +35,16 @@ pub struct ActionRow {
     pub torrents: usize,
     pub logical: String,
     pub attributable: String,
+}
+
+/// What happened to one action of a stored plan, translated; a refused action lists its
+/// blockers as `(label, detail)`.
+#[derive(Debug, Clone)]
+pub struct ResultRow {
+    pub index: u32,
+    pub kind: String,
+    pub outcome: String,
+    pub reasons: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone)]
@@ -80,6 +90,16 @@ pub struct PlanView {
     pub observed: Vec<(String, String)>,
     /// Translated explanations of planned-versus-recorded differences.
     pub differences: Vec<String>,
+    /// Outcome of each action with its own result or reason.
+    pub results: Vec<ResultRow>,
+    /// Actions refused only because another action of the plan was (`#i kind`), summed up
+    /// by `collateral_text` instead of one identical line each.
+    pub collateral: Vec<String>,
+    pub collateral_text: String,
+    /// `(next step, actions)` of the actions that still need something.
+    pub remaining: Vec<(String, String)>,
+    /// Execution and simulation jobs of this plan still in memory: `(id, title, status)`.
+    pub jobs: Vec<(String, String, String)>,
     pub report: Option<PlanReportVm>,
 }
 
@@ -237,8 +257,82 @@ pub(crate) fn plan_view(
             })
             .unwrap_or_default(),
         differences: Vec::new(),
+        results: Vec::new(),
+        collateral: Vec::new(),
+        collateral_text: String::new(),
+        remaining: Vec::new(),
+        jobs: Vec::new(),
         report,
     }
+}
+
+/// True when every blocker of a refused action is "another action of the plan was refused".
+fn only_collateral(a: &ActionReportVm) -> bool {
+    !a.outcome.blockers.is_empty() && a.outcome.blockers.iter().all(|b| b.collateral)
+}
+
+/// Fills the translated results of a stored plan: one card per action with its own outcome
+/// or reasons, one sentence for the actions refused only because of another one, and the
+/// remaining steps grouped by next step and action kind.
+fn outcomes(ctx: &Ctx, r: &PlanReportVm, v: &mut PlanView) {
+    let causes: Vec<String> = r
+        .actions
+        .iter()
+        .filter(|a| a.outcome.key == "not_executed" && !only_collateral(a))
+        .map(|a| format!("#{} ({})", a.index, ctx.coded("kind", &a.kind)))
+        .collect();
+    let collapse = !causes.is_empty();
+    for a in &r.actions {
+        let kind = ctx.coded("kind", &a.kind);
+        if collapse && only_collateral(a) {
+            v.collateral.push(format!("#{} {kind}", a.index));
+            continue;
+        }
+        v.results.push(ResultRow {
+            index: a.index,
+            kind,
+            outcome: ctx.coded("outcome", &a.outcome.key),
+            reasons: a
+                .outcome
+                .blockers
+                .iter()
+                .map(|b| (ctx.blocker_reason(b), b.detail.clone()))
+                .collect(),
+        });
+    }
+    if !v.collateral.is_empty() {
+        v.collateral_text = ctx
+            .tn("plan.collateral", v.collateral.len())
+            .replace("{causes}", &causes.join(", "));
+    }
+    // next step -> kind -> action numbers, in first-seen order
+    let mut steps: Vec<(&str, Vec<(String, Vec<String>)>)> = Vec::new();
+    for x in &r.remaining {
+        let kind = ctx.coded("kind", &x.kind);
+        let pos = match steps.iter().position(|(s, _)| *s == x.next_step) {
+            Some(p) => p,
+            None => {
+                steps.push((x.next_step, Vec::new()));
+                steps.len() - 1
+            }
+        };
+        let kinds = &mut steps[pos].1;
+        match kinds.iter_mut().find(|(k, _)| *k == kind) {
+            Some((_, ids)) => ids.push(format!("#{}", x.index)),
+            None => kinds.push((kind, vec![format!("#{}", x.index)])),
+        }
+    }
+    v.remaining = steps
+        .into_iter()
+        .map(|(step, kinds)| {
+            let actions = kinds
+                .iter()
+                .map(|(k, ids)| format!("{k} ({})", ids.join(", ")))
+                .collect::<Vec<_>>()
+                .join("; ");
+            (ctx.coded("next_step", step), actions)
+        })
+        .collect();
 }
 
 fn request(f: &PlanForm) -> Result<PlanRequest, WebError> {
@@ -305,9 +399,34 @@ pub async fn show(
     let p = s.plans.get(id).await?;
     let report = s.read.plan_report(id).await.ok();
     let mut view = plan_view(&p, true, s.settings.dry_run, report);
-    if let Some(r) = &view.report {
-        view.differences = r.differences.iter().map(|d| ctx.explanation(d)).collect();
+    if let Some(r) = view.report.clone() {
+        // A refused action is explained with its reasons in the results, not again here.
+        view.differences = r
+            .differences
+            .iter()
+            .filter(|d| {
+                !(d.code == "action.not_verified"
+                    && d.params.get("outcome").is_some_and(|o| o == "not_executed"))
+            })
+            .map(|d| ctx.explanation(d))
+            .collect();
+        outcomes(&ctx, &r, &mut view);
     }
+    let label = format!("exec:{id}:");
+    view.jobs = s
+        .jobs
+        .status()
+        .jobs
+        .iter()
+        .filter(|j| j.label.starts_with(&label))
+        .map(|j| {
+            (
+                j.id.to_string(),
+                ctx.job_title(&j.label),
+                format!("{:?}", j.status),
+            )
+        })
+        .collect();
     Ok(render(
         &ctx,
         &PlanPage {

@@ -311,15 +311,29 @@ impl Ctx {
     }
 
     /// Text of a reporting explanation: `explain.<code>` with its parameters when translated,
-    /// else the English text built by the reporting crate (escaped by the template).
+    /// else the English text built by the reporting crate (escaped by the template). An
+    /// unverified action is worded after its outcome (`explain.action.<outcome>`); action kinds
+    /// and outcomes are translated and byte counts shown as sizes.
     #[must_use]
     pub fn explanation(&self, e: &removarr_reporting::ExplanationVm) -> String {
-        match self.tr.get(&format!("explain.{}", e.code)) {
+        let per_outcome = (e.code == "action.not_verified")
+            .then(|| e.params.get("outcome"))
+            .flatten()
+            .and_then(|o| self.tr.get(&format!("explain.action.{}", snake(o))));
+        match per_outcome.or_else(|| self.tr.get(&format!("explain.{}", e.code))) {
             Some(text) => {
                 let mut out = text.to_string();
                 for (k, v) in &e.params {
-                    // Time parameters (`finished_at`) are ISO values: shown in local time.
-                    out = out.replace(&format!("{{{k}}}"), &self.local(v));
+                    let v = match k.as_str() {
+                        "kind" => self.coded("kind", v),
+                        "outcome" => self.coded("outcome", v),
+                        "expected" | "recorded" | "planned" | "observed" | "attributable" => {
+                            v.parse::<i64>().map_or_else(|_| v.clone(), signed_bytes)
+                        }
+                        // Time parameters (`finished_at`) are ISO values: shown in local time.
+                        _ => self.local(v),
+                    };
+                    out = out.replace(&format!("{{{k}}}"), &v);
                 }
                 out
             }
@@ -378,6 +392,23 @@ impl Ctx {
             out = out.replace(&format!("{{{k}}}"), &shown);
         }
         (out, detail)
+    }
+
+    /// Human-readable size of a byte count.
+    #[must_use]
+    pub fn size(&self, n: impl Count) -> String {
+        bytes(n.count())
+    }
+
+    /// Translated reason of a refused action: the blocker label, or the shared sentence when
+    /// the action was refused only because another action of its plan was.
+    #[must_use]
+    pub fn blocker_reason(&self, b: &removarr_reporting::BlockerVm) -> String {
+        if b.collateral {
+            self.tr.t("plan.collateral_reason").to_string()
+        } else {
+            self.coded("blocker", &b.code)
+        }
     }
 
     /// SRI value of the pinned HTMX file (`integrity` attribute of the script tag).

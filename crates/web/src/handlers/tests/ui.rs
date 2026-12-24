@@ -8,8 +8,9 @@ use crate::i18n::{Locale, Tr};
 use askama::Template as _;
 use removarr_domain::plan::ActionKind;
 use removarr_reporting::{
-    CategoryCountVm, EvidenceVm, ExplanationVm, HistoryRowVm, LogLevel as RLevel, OutcomeVm,
-    ReasonOfActionVm, SeriesKind, SeriesPointVm, SeriesVm, ServiceVm, SessionVm, TorrentVm,
+    ActionReportVm, BlockerVm, CategoryCountVm, EvidenceVm, ExplanationVm, HistoryRowVm,
+    LogLevel as RLevel, OutcomeVm, ReasonOfActionVm, SeriesKind, SeriesPointVm, SeriesVm,
+    ServiceVm, SessionVm, TorrentVm,
 };
 use removarr_reporting::{MappingErrorsVm, MappingPrefixVm};
 use removarr_workflows::plans::ActionPreview;
@@ -354,6 +355,11 @@ async fn hostile_strings_are_escaped_on_every_page_in_both_locales() {
                 success: false,
                 needs_attention: true,
                 detail: Some(HOSTILE.into()),
+                blockers: vec![BlockerVm {
+                    code: HOSTILE.into(),
+                    detail: HOSTILE.into(),
+                    collateral: false,
+                }],
             },
             gain_ids: vec![],
             attributable_bytes: 10,
@@ -759,6 +765,37 @@ fn keys_built_in_rust_and_domain_codes_have_translations() {
         ],
         &mut keys,
     );
+    for (_, k) in crate::handlers::jobs::STAGES {
+        keys.push((*k).to_string());
+    }
+    for k in [
+        "jobs.title.scan",
+        "jobs.title.recover",
+        "jobs.title.refresh",
+        "jobs.title.evaluate",
+        "jobs.title.verify",
+        "jobs.title.execute",
+        "jobs.title.simulate",
+        "jobs.title.auto",
+        "jobs.warning_action",
+        "jobs.warning_interrupted",
+        "plan.collateral",
+        "plan.collateral_reason",
+    ] {
+        keys.push(k.to_string());
+    }
+    for c in removarr_reporting::explain::CODES {
+        keys.push(format!("explain.{c}"));
+    }
+    for o in [
+        "executed_unverified",
+        "failed",
+        "compensated",
+        "failed_needs_review",
+        "not_executed",
+    ] {
+        keys.push(format!("explain.action.{o}"));
+    }
     for k in keys {
         assert!(has_key(&en, &k), "en.json lacks {k}");
         assert!(has_key(&fr, &k), "fr.json lacks {k}");
@@ -1256,7 +1293,7 @@ async fn plan_pages_separate_preview_approval_and_execution() {
         }],
         actions: vec![],
         differences: vec![ExplanationVm {
-            code: "gain.differs_from_plan",
+            code: "test.untranslated",
             params: BTreeMap::new(),
             text: HOSTILE.into(),
         }],
@@ -1281,6 +1318,314 @@ async fn plan_pages_separate_preview_approval_and_execution() {
         assert!(b.contains(&en(k)), "{k}");
     }
     assert!(b.contains(&esc(HOSTILE)) && !b.contains("<script>alert"));
+}
+
+fn reported(index: u32, kind: &str, key: &str, blockers: Vec<BlockerVm>) -> ActionReportVm {
+    ActionReportVm {
+        index,
+        kind: kind.into(),
+        state: key.into(),
+        outcome: OutcomeVm {
+            key: key.into(),
+            success: false,
+            needs_attention: false,
+            detail: None,
+            blockers,
+        },
+        expected_logical: 0,
+        expected_attributable: 0,
+        expected_added: 0,
+        recorded_attributable: 0,
+        recorded_added: 0,
+        gain_ids: vec![],
+        updated_at: NOW,
+        updated_at_iso: String::new(),
+    }
+}
+
+const COLLATERAL: &str = "another action of the plan failed revalidation; the plan is invalidated";
+const PLAN_42: &str = "00000000-0000-0000-0000-00000000002a";
+
+fn collateral_blocker() -> Vec<BlockerVm> {
+    vec![BlockerVm {
+        code: "ChangedSincePlanning".into(),
+        detail: COLLATERAL.into(),
+        collateral: true,
+    }]
+}
+
+fn params(kv: &[(&str, &str)]) -> BTreeMap<String, String> {
+    kv.iter()
+        .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+        .collect()
+}
+
+#[tokio::test]
+async fn plan_page_says_why_actions_were_refused_and_links_its_jobs() {
+    let w = World::with(Arc::new(AllowGuard), false, false);
+    *w.plans.stored.lock().unwrap() = Some(plan(Some(PlanStatus::Invalidated), PlanMode::Live));
+    let not_verified = |i: &str| ExplanationVm {
+        code: "action.not_verified",
+        params: params(&[
+            ("index", i),
+            ("kind", "consolidate_hardlink"),
+            ("outcome", "not_executed"),
+        ]),
+        text: "Action ended as 'not_executed', not as verified.".into(),
+    };
+    let remaining = |i: u32| removarr_reporting::RemainingVm {
+        index: i,
+        kind: "consolidate_hardlink".into(),
+        state: "not_executed".into(),
+        next_step: "rescan_and_replan",
+        text: String::new(),
+    };
+    w.read.over.lock().unwrap().report = Some(PlanReportVm {
+        plan_id: PLAN_42.into(),
+        hash: "a".repeat(64),
+        status: "invalidated".into(),
+        mode: "live".into(),
+        origin: "user".into(),
+        created_at: NOW,
+        created_at_iso: "2023-11-14T22:13:20.000Z".into(),
+        session: "s1".into(),
+        planned: removarr_reporting::PlanGainsVm {
+            logical: 17_314_578_432,
+            attributable: 17_314_578_432,
+            added: 0,
+            net: 17_314_578_432,
+        },
+        recorded: GainTotalsVm {
+            attributable_bytes: 0,
+            added_bytes: 0,
+            net_bytes: 0,
+            unique_gain_ids: 0,
+            duplicate_gain_ids_ignored: 0,
+        },
+        observed: vec![],
+        actions: vec![
+            reported(
+                0,
+                "consolidate_hardlink",
+                "not_executed",
+                vec![BlockerVm {
+                    code: "TorrentReferencesTarget".into(),
+                    detail: "a torrent still uses completed:x.mkv".into(),
+                    collateral: false,
+                }],
+            ),
+            reported(
+                1,
+                "consolidate_hardlink",
+                "not_executed",
+                collateral_blocker(),
+            ),
+            reported(
+                2,
+                "consolidate_hardlink",
+                "not_executed",
+                collateral_blocker(),
+            ),
+        ],
+        differences: vec![
+            not_verified("0"),
+            not_verified("1"),
+            not_verified("2"),
+            ExplanationVm {
+                code: "gain.total_differs_from_plan",
+                params: params(&[("planned", "17314578432"), ("recorded", "0")]),
+                text: "The plan expected 17314578432 attributable byte(s); 0 were recorded.".into(),
+            },
+        ],
+        remaining: vec![remaining(0), remaining(1), remaining(2)],
+    });
+    let mut job = progress(JobId::new(uuid(7)));
+    job.label = format!("exec:{PLAN_42}:false");
+    job.status = JobStatus::Failed;
+    *w.jobs.scenario.lock().unwrap() = Some((job, None));
+    for (lang, locale) in [("en", Locale::En), ("fr", Locale::Fr)] {
+        let t = Tr::new(locale);
+        let (s, _, b) = fetch(&w, &format!("/plans/{PLAN_42}"), lang, false).await;
+        assert_eq!(s, StatusCode::OK, "{lang}");
+        let kind = t.t("kind.consolidate_hardlink");
+        // the refused action names its translated blocker and the runner's detail
+        assert!(
+            b.contains(&esc(t.t("blocker.torrent_references_target"))),
+            "{lang}"
+        );
+        assert!(b.contains("a torrent still uses completed:x.mkv"), "{lang}");
+        // the two collateral refusals are one sentence naming the cause, not two lines
+        let sentence = t
+            .tn("plan.collateral", 2)
+            .replace("{causes}", &format!("#0 ({kind})"));
+        assert!(b.contains(&esc(&sentence)), "{lang}: {sentence}");
+        assert!(
+            !b.contains(COLLATERAL) && !b.contains("ChangedSincePlanning"),
+            "{lang}"
+        );
+        // refused actions are not repeated as "not verified" differences
+        assert!(!b.contains("not as verified"), "{lang}");
+        let not_executed = t
+            .t("explain.action.not_executed")
+            .replace("{index}", "0")
+            .replace("{kind}", kind);
+        assert!(!b.contains(&esc(&not_executed)), "{lang}");
+        // sizes, not byte counts
+        assert!(
+            b.contains("16.1 GiB") && !b.contains("17314578432"),
+            "{lang}"
+        );
+        // one remaining step for the three actions
+        assert_eq!(b.matches("card incomplete").count(), 1, "{lang}");
+        assert!(
+            b.contains(&esc(t.t("next_step.rescan_and_replan"))),
+            "{lang}"
+        );
+        // the job that ran the plan
+        assert!(
+            b.contains("href=\"/jobs/00000000-0000-0000-0000-000000000007\"")
+                && b.contains(&esc(&t.fmt("jobs.title.execute", &[("plan", "00000000")]))),
+            "{lang}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn job_page_translates_title_stage_and_refusals_and_links_its_plan() {
+    let w = World::new(Arc::new(AllowGuard));
+    let mut j = progress(JobId::new(uuid(7)));
+    j.label = format!("exec:{PLAN_42}:false");
+    j.stage = Some("executing the plan".into());
+    j.status = JobStatus::Failed;
+    j.warnings = vec![
+        "action 0 (ConsolidateHardlink) not executed: TorrentReferencesTarget: a torrent still uses completed:x.mkv".into(),
+        format!("action 1 (ConsolidateHardlink) not executed: ChangedSincePlanning: {COLLATERAL}"),
+        format!("action 2 (ConsolidateHardlink) not executed: ChangedSincePlanning: {COLLATERAL}"),
+        "action 3 (DeleteJunk): Failed { class: Io(NotFound) }".into(),
+    ];
+    *w.jobs.scenario.lock().unwrap() = Some((j, None));
+    for (lang, locale) in [("en", Locale::En), ("fr", Locale::Fr)] {
+        let t = Tr::new(locale);
+        let title = esc(&t.fmt("jobs.title.execute", &[("plan", "00000000")]));
+        let (_, _, b) = fetch(
+            &w,
+            "/jobs/00000000-0000-0000-0000-000000000007",
+            lang,
+            false,
+        )
+        .await;
+        assert!(b.contains(&title) && !b.contains("exec:"), "{lang}");
+        assert!(b.contains(&esc(t.t("job_stage.execute"))), "{lang}");
+        assert!(!b.contains("executing the plan"), "{lang}");
+        assert!(
+            b.contains(&esc(t.t("blocker.torrent_references_target"))),
+            "{lang}"
+        );
+        assert!(b.contains("a torrent still uses completed:x.mkv"), "{lang}");
+        assert!(
+            !b.contains("TorrentReferencesTarget") && !b.contains("ChangedSincePlanning"),
+            "{lang}"
+        );
+        let kind = t.t("kind.consolidate_hardlink");
+        let sentence = t
+            .tn("plan.collateral", 2)
+            .replace("{causes}", &format!("#0 ({kind})"));
+        assert!(b.contains(&esc(&sentence)), "{lang}: {sentence}");
+        assert!(b.contains(&esc(t.t("outcome.failed"))), "{lang}");
+        assert!(
+            b.contains(&format!("href=\"/plans/{PLAN_42}\""))
+                && b.contains(&esc(t.t("jobs.open_plan"))),
+            "{lang}"
+        );
+        let (_, _, l) = fetch(&w, "/jobs", lang, false).await;
+        assert!(l.contains(&title), "{lang}");
+    }
+    // other labels and stages
+    let ctx = Ctx {
+        tr: Tr::new(Locale::Fr),
+        htmx: false,
+        chrome: Chrome {
+            csrf: String::new(),
+            user: String::new(),
+            dry_run: false,
+            lang: "fr",
+        },
+        flash: None,
+        path: "/".into(),
+    };
+    assert_eq!(ctx.job_title("scan"), ctx.tr.t("jobs.title.scan"));
+    assert_eq!(
+        ctx.job_title("refresh:sonarr"),
+        ctx.tr.fmt("jobs.title.refresh", &[("service", "sonarr")])
+    );
+    assert_eq!(
+        ctx.job_title(&format!("exec:{PLAN_42}:true")),
+        ctx.tr.fmt("jobs.title.simulate", &[("plan", "00000000")])
+    );
+    assert_eq!(ctx.job_title("exec:nope:false"), "exec:nope:false");
+    assert_eq!(
+        ctx.job_stage("phase 2: deletions"),
+        ctx.tr.t("job_stage.auto_deletions")
+    );
+    assert_eq!(ctx.job_stage("walking"), "walking");
+}
+
+#[tokio::test]
+async fn history_names_the_origin_the_reason_and_sizes() {
+    let w = World::new(Arc::new(AllowGuard));
+    w.read.over.lock().unwrap().history = Some(HistoryVm {
+        rows: vec![HistoryRowVm {
+            plan_id: PLAN_42.into(),
+            action_index: 0,
+            action_kind: "consolidate_hardlink".into(),
+            at: NOW,
+            at_iso: "2023-11-14T22:13:20.000Z".into(),
+            started_at: None,
+            started_at_iso: None,
+            target: "completed:x.mkv".into(),
+            reason: ReasonOfActionVm {
+                origin: "user".into(),
+                approved_by: None,
+                approved_at: None,
+                approved_at_iso: None,
+                plan_created_at: NOW,
+            },
+            outcome: OutcomeVm {
+                key: "not_executed".into(),
+                success: false,
+                needs_attention: false,
+                detail: Some("TorrentReferencesTarget".into()),
+                blockers: vec![BlockerVm {
+                    code: "TorrentReferencesTarget".into(),
+                    detail: String::new(),
+                    collateral: false,
+                }],
+            },
+            gain_ids: vec![],
+            attributable_bytes: 17_314_578_432,
+            added_bytes: 0,
+            plan_status: "invalidated".into(),
+        }],
+        offset: 0,
+        limit: 50,
+        has_more: false,
+        unfinished_intents: 0,
+    });
+    for (lang, locale) in [("en", Locale::En), ("fr", Locale::Fr)] {
+        let t = Tr::new(locale);
+        let (_, _, b) = fetch(&w, "/history", lang, false).await;
+        for k in [
+            "history.origin",
+            "origin.user",
+            "blocker.torrent_references_target",
+        ] {
+            assert!(b.contains(&esc(t.t(k))), "{lang} {k}");
+        }
+        assert!(
+            b.contains("16.1 GiB") && !b.contains("17314578432"),
+            "{lang}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -1558,6 +1903,23 @@ async fn static_assets_are_public_pinned_and_confined() {
             .starts_with("text/javascript")
     );
     assert!(body.len() > 40_000);
+    // the page icon, so browsers stop requesting /favicon.ico
+    let (s, h, body) = w.get("/static/favicon.svg").await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(h.get(header::CONTENT_TYPE).unwrap(), "image/svg+xml");
+    assert!(body.starts_with("<svg"));
+    let allowed = World::new(Arc::new(AllowGuard));
+    assert!(
+        page(&allowed, "/")
+            .await
+            .contains("<link rel=\"icon\" href=\"/static/favicon.svg\" type=\"image/svg+xml\">")
+    );
+    let (_, _, missing) = allowed.get("/no-such-page").await;
+    assert!(missing.contains("href=\"/static/favicon.svg\""));
+    // the issue index is the dashboard
+    let (s, h, _) = allowed.get("/issues").await;
+    assert_eq!(s, StatusCode::SEE_OTHER);
+    assert_eq!(h.get(header::LOCATION).unwrap(), "/");
     for bad in [
         "/static/..%2FCargo.toml",
         "/static/app.js",

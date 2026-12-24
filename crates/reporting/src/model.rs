@@ -327,6 +327,21 @@ pub struct OutcomeVm {
     pub success: bool,
     pub needs_attention: bool,
     pub detail: Option<String>,
+    /// Why a `not_executed` action was refused (empty for every other outcome).
+    pub blockers: Vec<BlockerVm>,
+}
+
+/// One refusal reason of an action, as stored by the action runner.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BlockerVm {
+    /// Blocker code (`TorrentReferencesTarget`, `ServiceUnavailable:sonarr`), translated by the
+    /// UI through `blocker.<snake_case>`.
+    pub code: String,
+    /// Sanitized, bounded detail written by the runner (English, shown as is).
+    pub detail: String,
+    /// True when the action was refused only because another action of the same plan was
+    /// (a plan runs whole or not at all).
+    pub collateral: bool,
 }
 
 /// One stored plan in the plan listing.

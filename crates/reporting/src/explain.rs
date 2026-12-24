@@ -21,6 +21,38 @@ pub fn ex(code: &'static str, params: &[(&str, String)], text: String) -> Explan
     }
 }
 
+/// Every explanation code this module emits; the UI translates each as `explain.<code>`.
+pub const CODES: &[&str] = &[
+    "caveat.btrfs_snapshots_may_retain_space",
+    "scan.none",
+    "scan.complete_with_errors",
+    "scan.not_complete",
+    "scan.root_not_scanned",
+    "scan.root_errors",
+    "scan.stale",
+    "issues.from_older_session",
+    "service.not_ok",
+    "issues.incomplete_evidence",
+    "plan.dry_run",
+    "plan.not_finished",
+    "plan.unfinished_intents",
+    "action.not_verified",
+    "gain.not_recorded",
+    "gain.differs_from_plan",
+    "gain.total_differs_from_plan",
+    "cost.differs_from_plan",
+    "observed.differs_from_attributable",
+    "observed.missing",
+];
+
+/// True for the blocker detail the action runner gives an action it refuses only because
+/// another action of the same plan was refused (`workflows::actions` batch revalidation and
+/// build gate): such an action has no reason of its own.
+#[must_use]
+pub fn collateral(detail: &str) -> bool {
+    detail.starts_with("another action of the plan")
+}
+
 /// The caveat shown next to every space chart (MASTER section 6).
 #[must_use]
 pub fn btrfs_caveat() -> ExplanationVm {
@@ -315,6 +347,7 @@ mod tests {
                 success: state == "verified",
                 needs_attention: false,
                 detail: None,
+                blockers: vec![],
             },
             expected_logical: exp,
             expected_attributable: exp,
@@ -466,5 +499,43 @@ mod tests {
             ]
         );
         assert!(remaining_actions(&actions, "dry_run").is_empty());
+    }
+
+    #[test]
+    fn every_emitted_code_is_listed_and_translated_in_both_locales() {
+        // Codes written in this file (outside the tests) are all in CODES.
+        let src = include_str!("explain.rs");
+        let body = src.split("#[cfg(test)]").next().unwrap();
+        let mut emitted = Vec::new();
+        for part in body.split("ex(").skip(1) {
+            let rest = part.trim_start();
+            if let Some(r) = rest.strip_prefix('"') {
+                emitted.push(r.split('"').next().unwrap().to_string());
+            }
+        }
+        assert!(emitted.len() >= CODES.len(), "{emitted:?}");
+        for c in &emitted {
+            assert!(CODES.contains(&c.as_str()), "{c} is not in CODES");
+        }
+        let en: BTreeMap<String, String> =
+            serde_json::from_str(include_str!("../../../locales/en.json")).unwrap();
+        let fr: BTreeMap<String, String> =
+            serde_json::from_str(include_str!("../../../locales/fr.json")).unwrap();
+        for c in CODES {
+            let k = format!("explain.{c}");
+            assert!(en.contains_key(&k), "en.json lacks {k}");
+            assert!(fr.contains_key(&k), "fr.json lacks {k}");
+        }
+    }
+
+    #[test]
+    fn collateral_refusals_are_recognised() {
+        assert!(collateral(
+            "another action of the plan failed revalidation; the plan is invalidated"
+        ));
+        assert!(collateral(
+            "another action of the plan is not executable in this build"
+        ));
+        assert!(!collateral("a torrent still references completed:a.mkv"));
     }
 }

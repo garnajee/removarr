@@ -76,7 +76,7 @@
 <h2>{{ ctx.tr.t("nav.jobs") }}</h2>
 {% if v.jobs.is_empty() %}<p class="state">{{ ctx.tr.t("jobs.none") }}</p>{% endif %}
 <ul class="cards">
-{% for j in v.jobs %}<li class="card"><a href="/jobs/{{ j.id }}">{{ j.label }}</a> <span class="pill">{{ ctx.coded("job_status", j.status) }}</span>{% if !j.stage.is_empty() %} <span class="tag">{{ j.stage }}</span>{% endif %}
+{% for j in v.jobs %}<li class="card"><a href="/jobs/{{ j.id }}">{{ ctx.job_title(j.label) }}</a> <span class="pill">{{ ctx.coded("job_status", j.status) }}</span>{% if !j.stage.is_empty() %} <span class="tag">{{ ctx.job_stage(j.stage) }}</span>{% endif %}
 {% if j.total > 0 %}<progress value="{{ j.done }}" max="{{ j.total }}" aria-label="{{ ctx.tr.t("jobs.progress") }}">{{ j.done }} / {{ j.total }}</progress>{% endif %}</li>
 {% endfor %}
 </ul>

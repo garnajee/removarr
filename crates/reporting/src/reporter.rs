@@ -546,11 +546,24 @@ fn outcome_vm(state: &str, outcome: Option<&str>) -> OutcomeVm {
                     ("not_executed", Some(blocker_codes(blockers).join(", ")))
                 }
             };
+            let blockers = match &o {
+                ActionOutcome::NotExecuted { blockers } => blockers
+                    .iter()
+                    .zip(blocker_codes(blockers))
+                    .map(|(b, code)| BlockerVm {
+                        code,
+                        detail: clean(&b.detail),
+                        collateral: explain::collateral(&b.detail),
+                    })
+                    .collect(),
+                _ => Vec::new(),
+            };
             OutcomeVm {
                 key: key.to_string(),
                 success: o.is_success(),
                 needs_attention: o.needs_attention(),
                 detail,
+                blockers,
             }
         }
         None => OutcomeVm {
@@ -558,6 +571,7 @@ fn outcome_vm(state: &str, outcome: Option<&str>) -> OutcomeVm {
             success: state == "verified",
             needs_attention: false,
             detail: None,
+            blockers: Vec::new(),
         },
     }
 }
