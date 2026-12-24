@@ -53,7 +53,7 @@
 {% if let Some(h) = sv.help %}<p>{{ h }}</p>{% endif %}
 {% if let Some(d) = sv.detail %}<p>{{ ctx.tr.t("service.detail") }}{{ ctx.tr.t("punct.colon") }}<code>{{ d }}</code></p>{% endif %}
 {% if let Some(m) = sv.mapping %}<p><strong>{{ m.summary }}</strong></p>
-{% if m.prefixes.is_empty() %}<p>{{ ctx.tr.t("service.mapping.rescan") }}</p>{% else %}<p>{{ ctx.tr.t("service.mapping.prefixes") }}</p>
+{% if m.prefixes.is_empty() %}{% if m.rescan %}<p>{{ ctx.tr.t("service.mapping.rescan") }}</p>{% endif %}{% else %}<p>{{ ctx.tr.t("service.mapping.prefixes") }}</p>
 <ul class="mapping">{% for p in m.prefixes %}<li><code>{{ p.prefix }}</code> ({{ p.what }}){{ ctx.tr.t("punct.colon") }}{{ p.why }}<br>{{ p.fix }}</li>{% endfor %}</ul>{% endif %}
 {% if let Some(more) = m.more %}<p>{{ more }}</p>{% endif %}
 <p>{{ ctx.tr.t("service.mapping.configured") }}</p>

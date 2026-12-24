@@ -90,7 +90,7 @@ async fn error_pages_are_localized_and_carry_navigation() {
         "{body}"
     );
     let (_, _, body) = get_as(&w, "/issues/junk?sort=bogus", "en", false).await;
-    assert!(body.contains("sort: use name, size or age"));
+    assert!(body.contains("sort: use severity, name, size or age"));
 
     // Accept-Language is honoured without a cookie
     let (_, _, body) = w

@@ -220,6 +220,7 @@ impl ReadModel for FakeRead {
             .into_iter()
             .filter(|r| q.category.is_none_or(|c| c == r.category))
             .filter(|r| q.ids.is_empty() || q.ids.contains(&r.id))
+            .filter(|r| q.severity.is_none_or(|s| s == r.severity))
             .filter(|r| q.ignored.is_none_or(|i| i == r.ignored))
             .filter(|r| {
                 q.unit_kind.is_none_or(|k| {
@@ -244,9 +245,20 @@ impl ReadModel for FakeRead {
                     .is_none_or(|d| r.age_basis <= NOW - i64::from(d) * DAY)
             })
             .collect();
+        let rank = |s: Severity| match s {
+            Severity::Critical => 0,
+            Severity::Warning => 1,
+            Severity::Info => 2,
+        };
         rows.sort_by(|a, b| {
             let o = match q.sort {
-                IssueSort::Severity => std::cmp::Ordering::Equal,
+                // Critical first, then the largest potential (direction ignored, like the SQL).
+                IssueSort::Severity => {
+                    let o = rank(a.severity)
+                        .cmp(&rank(b.severity))
+                        .then(b.potential_bytes.cmp(&a.potential_bytes));
+                    return o.then_with(|| a.id.cmp(&b.id));
+                }
                 IssueSort::Name => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
                 IssueSort::Size => a.logical_bytes.cmp(&b.logical_bytes),
                 IssueSort::Age => b.age_basis.cmp(&a.age_basis),
@@ -774,6 +786,7 @@ const GET_ROUTES: &[&str] = &[
     "/help",
     "/help?q=R%C3%89CENT",
     "/issues/junk?recent_days=7",
+    "/issues/permission?severity=critical&sort=severity",
     "/export/latest/json",
     "/export/latest/csv",
     "/export/latest/md",
@@ -976,6 +989,7 @@ async fn inputs_are_validated_with_consistent_errors() {
         "/issues/junk?per_page=500",
         "/issues/junk?page=0",
         "/issues/junk?dir=sideways",
+        "/issues/junk?severity=fatal",
         "/history?page=-1",
         "/logs?level=trace",
     ] {

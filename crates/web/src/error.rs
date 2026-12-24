@@ -238,7 +238,8 @@ const PROBLEMS: &[(&str, &str)] = &[
     ("not a boolean", "problem.not_a_boolean"),
     ("invalid subject", "problem.invalid_subject"),
     ("select at least one item", "problem.select_one"),
-    ("use name, size or age", "problem.use_sort"),
+    ("use severity, name, size or age", "problem.use_sort"),
+    ("use critical, warning, info or all", "problem.use_severity"),
     ("use asc or desc", "problem.use_dir"),
     ("use all, folder or file", "problem.use_kind"),
     ("use 0 or 1", "problem.use_flag"),
@@ -431,7 +432,7 @@ mod tests {
         }
         let fr = Tr::new(Locale::Fr);
         assert_eq!(
-            detail_line(&fr, "sort: use name, size or age"),
+            detail_line(&fr, "sort: use severity, name, size or age"),
             format!("sort: {}", fr.t("problem.use_sort"))
         );
         assert_eq!(detail_line(&fr, "no separator"), "no separator");

@@ -134,6 +134,9 @@ fn hostile_row(id: &str, name: &str, ignored: bool) -> IssueRowVm {
         EvidenceVm {
             kind: "physical",
             summary: HOSTILE.into(),
+            // an unknown code shows the (escaped) English summary
+            code: "unknown.code",
+            params: BTreeMap::new(),
             provenance: "filesystem",
             observed_at: NOW,
             observed_at_iso: "2023-11-14T22:13:20.000Z".into(),
@@ -146,6 +149,8 @@ fn hostile_row(id: &str, name: &str, ignored: bool) -> IssueRowVm {
         EvidenceVm {
             kind: "quality",
             summary: "older".into(),
+            code: "quality",
+            params: BTreeMap::from([("detail".to_string(), HOSTILE.to_string())]),
             provenance: "arr",
             observed_at: NOW - DAY,
             observed_at_iso: "2023-11-13T22:13:20.000Z".into(),
@@ -597,9 +602,84 @@ fn keys_built_in_rust_and_domain_codes_have_translations() {
             "torrent_holds",
             "service_unavailable",
             "note",
+            "distinct_physical",
         ],
         &mut keys,
     );
+    for code in removarr_reporting::EVIDENCE_CODES {
+        keys.push(format!("evtext.{code}"));
+    }
+    coded(
+        "torrent_state",
+        &[
+            "error",
+            "missingFiles",
+            "uploading",
+            "pausedUP",
+            "queuedUP",
+            "stalledUP",
+            "checkingUP",
+            "forcedUP",
+            "allocating",
+            "downloading",
+            "metaDL",
+            "pausedDL",
+            "queuedDL",
+            "stalledDL",
+            "checkingDL",
+            "forcedDL",
+            "checkingResumeData",
+            "moving",
+            "stoppedUP",
+            "stoppedDL",
+            "forcedMetaDL",
+        ],
+        &mut keys,
+    );
+    coded(
+        "arr_status",
+        &[
+            "queued",
+            "paused",
+            "downloading",
+            "completed",
+            "delay",
+            "warning",
+            "failed",
+            "downloadClientUnavailable",
+        ],
+        &mut keys,
+    );
+    coded(
+        "arr_state",
+        &[
+            "downloading",
+            "importBlocked",
+            "importPending",
+            "importing",
+            "imported",
+            "failedPending",
+            "failed",
+            "ignored",
+        ],
+        &mut keys,
+    );
+    for k in [
+        "advice.why.consolidate_unverified",
+        "issues.no_action_category",
+        "issues.all_blocked",
+        "issues.item_blocked",
+        "issues.queue_entry",
+        "issues.hidden_recent",
+        "root.completed",
+        "root.incomplete",
+        "root.media",
+        "root.path",
+        "service.help.unmapped_torrents",
+        "service.mapping.unmapped_items",
+    ] {
+        keys.push(k.to_string());
+    }
     coded(
         "provenance",
         &[
@@ -784,7 +864,7 @@ async fn list_shows_columns_totals_markers_and_filters() {
     assert!(body.contains(&en("issues.col.torrents")));
     // hide-recent is on by default (2 days): the fresh item is hidden and counted
     assert!(!body.contains("Fresh.nfo"));
-    assert!(body.contains("1 recent items are hidden"));
+    assert!(body.contains("1 recent item is hidden (younger than 2 days)."));
     // list totals are the exact totals of the filtered set
     assert!(
         body.contains("1 on this page | 1 in this list (5.0 MiB)"),
@@ -805,7 +885,7 @@ async fn list_shows_columns_totals_markers_and_filters() {
     assert!(bar.contains("class=\"sel-more\"") && bar.contains(&en("issues.more_actions")));
     assert!(bar.contains("id=\"sel-action\"") && bar.contains("for=\"sel-action\""));
     let shown = page(&w, "/issues/junk?hide_recent=0").await;
-    assert!(shown.contains("Fresh.nfo") && !shown.contains("recent items are hidden"));
+    assert!(shown.contains("Fresh.nfo") && !shown.contains("recent item"));
     let files_only = page(&w, "/issues/junk?kind=file&hide_recent=0").await;
     assert!(!files_only.contains("Some Folder") && files_only.contains("Fresh.nfo"));
     // empty variants
@@ -1033,6 +1113,8 @@ async fn dashboard_states_are_labelled_never_colour_only() {
     }
     // the urgency reason is counted, with its plural form ("1 critical issue", "2 critical issues")
     assert!(body.contains(" critical issue"), "reason.critical_issues");
+    // the link of a critical count opens the critical items of that category
+    assert!(body.contains("href=\"/issues/junk?severity=critical\""));
     // a service that is not Ok unfolds into what to check
     assert!(body.contains(&en("service.help.auth_rejected")));
     assert!(body.contains(&en("service.help.mapping_errors")));
@@ -1612,9 +1694,20 @@ async fn rows_and_detail_show_the_advice_and_name_their_blockers() {
         o.rows = Some(vec![free, blocked]);
     }
     let list = page(&w, "/issues/junk?hide_recent=0").await;
-    // the junk row is advised "Delete"; the option is marked, never preselected
-    assert!(list.contains(&format!("{} {}", en("advice.short"), en("action.delete"))));
-    assert!(list.contains(&format!("{} {}", en("action.delete"), en("advice.option"))));
+    // the junk row is advised "Delete" as the usual choice (the proposed treatment is "keep,
+    // decide manually"); the option is marked, never preselected
+    assert!(list.contains(&format!(
+        "{} {} {}",
+        en("advice.short"),
+        en("action.delete"),
+        en("advice.your_call")
+    )));
+    assert!(list.contains(&format!(
+        "{} {}",
+        en("action.delete"),
+        en("advice.option_manual")
+    )));
+    assert!(!list.contains(&en("advice.option")));
     assert!(list.contains("<option value=\"\" selected disabled>"));
     assert!(list.contains(&en("advice.page")) && list.contains("1 of 2 items"));
     // blockers are named, not only counted
@@ -1638,11 +1731,14 @@ async fn rows_and_detail_show_the_advice_and_name_their_blockers() {
     assert!(list.contains("hx-get=\"/issues/junk?") && list.contains("hx-target=\"#list-region\""));
     assert!(list.contains("hx-history=\"false\""));
     let d = page(&w, &format!("/issues/junk/{ID_A}")).await;
-    assert!(d.contains(&en("advice.title")) && d.contains(&en("advice.why.delete_junk")));
+    assert!(d.contains(&en("advice.title_manual")) && d.contains(&en("advice.why.delete_junk")));
+    assert!(d.contains(&en("advice.manual_note")) && d.contains(&en("blocker.none")));
     assert!(d.contains(&en("issues.inodes_help")));
-    // a blocked item is advised to wait, with the glossary text of its first blocker
+    // a blocked item is advised to wait, with the glossary text of its first blocker, and
+    // offers no action
     let d = page(&w, &format!("/issues/junk/{ID_B}")).await;
     assert!(d.contains(&en("advice.blocked")) && d.contains(&en("help.blocker.sample")));
+    assert!(!d.contains("id=\"d-action\"") && d.contains(&en("issues.item_blocked")));
 }
 
 #[tokio::test]
@@ -1713,6 +1809,8 @@ fn permission_row(id: &str, name: &str, stat: &str, blockers: &[&str]) -> IssueR
     r.evidence = vec![EvidenceVm {
         kind: "note",
         summary: format!("permission:stat:{stat}"),
+        code: "note.permission.stat",
+        params: BTreeMap::from([("detail".to_string(), stat.to_string())]),
         provenance: "filesystem",
         observed_at: NOW,
         observed_at_iso: "2023-11-14T22:13:20.000Z".into(),
@@ -1795,4 +1893,363 @@ async fn a_permission_item_removarr_does_not_own_shows_the_server_command() {
     // French page: translated, same command.
     let (_, _, fr_body) = fetch(&w, &format!("/issues/permission/{ID_A}"), "fr", false).await;
     assert!(fr_body.contains(&fr("issues.fix.title")) && fr_body.contains(&esc(cmd)));
+}
+
+// ---- issue pages: evidence text, advice consistency, severity, torrent rows --------------------
+
+fn ev(kind: &'static str, code: &'static str, params: &[(&str, &str)]) -> EvidenceVm {
+    EvidenceVm {
+        kind,
+        summary: format!("raw {code}"),
+        code,
+        params: params
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect(),
+        provenance: "filesystem",
+        observed_at: NOW,
+        observed_at_iso: "2023-11-14T22:13:20.000Z".into(),
+        current: false,
+        completeness: CompletenessVm {
+            state: "complete",
+            missing: vec![],
+        },
+    }
+}
+
+#[tokio::test]
+async fn evidence_is_translated_and_distinct_inodes_are_never_the_same_file() {
+    let w = World::new(Arc::new(AllowGuard));
+    {
+        let mut r = row(ID_A, "A.mkv", IssueCategory::Duplicate, false);
+        r.paths = vec![
+            "completed:A.mkv".into(),
+            "media-58d6c251:Movies/A.mkv".into(),
+        ];
+        r.evidence = vec![
+            ev(
+                "distinct_physical",
+                "same_physical.distinct",
+                &[("detail", "inode 2097188:68499 \u{2260} 2097188:77132")],
+            ),
+            ev(
+                "content",
+                "content.name_size",
+                &[
+                    ("a", "completed:A.mkv"),
+                    ("b", "media-58d6c251:Movies/A.mkv"),
+                ],
+            ),
+            ev(
+                "identity",
+                "identity.name_parse",
+                &[
+                    ("subject", "completed:A.mkv"),
+                    ("score", "91"),
+                    ("detail", ""),
+                ],
+            ),
+            ev(
+                "note",
+                "note.mapping.outside_roots",
+                &[("field", "save_path"), ("detail", "")],
+            ),
+            ev(
+                "torrent_holds",
+                "torrent_holds",
+                &[
+                    ("path", "completed:A.mkv"),
+                    ("torrent_state", "stalledUP"),
+                    ("progress", "100"),
+                    ("detail", "torrent 71d07900"),
+                ],
+            ),
+            ev(
+                "physical",
+                "physical",
+                &[
+                    ("path", "completed:A.mkv"),
+                    ("size", "2048"),
+                    ("links", "1"),
+                ],
+            ),
+            ev("note", "note.other", &[("detail", "brand_new_code")]),
+        ];
+        w.read.over.lock().unwrap().rows = Some(vec![r]);
+    }
+    let uri = format!("/issues/duplicate/{ID_A}");
+    let d = page(&w, &uri).await;
+    assert_markup_rules(&uri, &d);
+    assert!(d.contains(&en("evtext.same_physical.distinct")));
+    assert!(d.contains(&en("evidence.distinct_physical")));
+    assert!(d.contains("2097188:68499 \u{2260} 2097188:77132"));
+    assert!(
+        !d.contains(&en("evidence.same_physical")),
+        "distinct inodes called the same file"
+    );
+    assert!(!d.contains(" = 2097188"));
+    // the root id is shown as the root kind; the technical names stay out of the text
+    assert!(d.contains("Media: Movies/A.mkv") && d.contains("Completed: A.mkv"));
+    assert!(d.contains("Seeding, no peer (stalledUP)") && d.contains("2.0 KiB"));
+    assert!(d.contains("confidence 91%") && d.contains(&en("evtext.note.other")));
+    for raw in [
+        "raw ",
+        "NameParse",
+        "outside_roots",
+        "name and size only",
+        "link(s)",
+        ">media-58d6c251",
+    ] {
+        assert!(!d.contains(raw), "{raw} shown");
+    }
+    // a name+size proof does not claim that nothing is lost: verify the content first
+    assert!(d.contains(&en("advice.why.consolidate_unverified")));
+    assert!(!d.contains(&en("advice.why.consolidate")));
+    assert!(d.contains("action=\"/issues/verify-content\""));
+    let (_, _, fr_body) = fetch(&w, &uri, "fr", false).await;
+    assert!(fr_body.contains(&fr("evtext.same_physical.distinct")));
+    assert!(fr_body.contains("Médias : Movies/A.mkv"));
+    assert!(fr_body.contains(&fr("advice.why.consolidate_unverified")));
+}
+
+#[test]
+fn advice_never_contradicts_the_actions_of_its_category() {
+    use crate::handlers::issues::{has_actions, issue_advice};
+    let name_size = vec![ev("content", "content.name_size", &[])];
+    let identical = vec![ev("content", "content.identical", &[])];
+    for c in IssueCategory::ALL {
+        for o in [
+            Outcome::Consolidate,
+            Outcome::DeleteReplaced,
+            Outcome::KeepManual,
+            Outcome::KeepSample,
+        ] {
+            for b in [vec![], vec!["MediaRootDeletion".to_string()]] {
+                let a = issue_advice(c, o, &b, &[]);
+                if !has_actions(c) {
+                    assert!(a.action.is_none() && !a.blocked, "{c:?} {o:?}");
+                }
+                if let Some(x) = a.action {
+                    assert!(x.accepts(c), "{c:?} advised an action it does not accept");
+                }
+                if a.action.is_some() && o == Outcome::KeepManual && c != IssueCategory::Permission
+                {
+                    assert!(a.manual, "{c:?}: keep-manual advised as a certainty");
+                }
+                if o != Outcome::KeepManual {
+                    assert!(!a.manual, "{c:?} {o:?}");
+                }
+            }
+        }
+    }
+    let a = issue_advice(
+        IssueCategory::Duplicate,
+        Outcome::KeepManual,
+        &[],
+        &name_size,
+    );
+    assert_eq!(a.why, "advice.why.consolidate_unverified");
+    let a = issue_advice(
+        IssueCategory::Duplicate,
+        Outcome::KeepManual,
+        &[],
+        &identical,
+    );
+    assert_eq!(a.why, "advice.why.consolidate");
+}
+
+#[tokio::test]
+async fn pages_without_any_possible_action_say_so_instead_of_offering_one() {
+    let w = World::new(Arc::new(AllowGuard));
+    for c in IssueCategory::ALL {
+        let mut r = row(ID_A, "Item.mkv", c, false);
+        if c == IssueCategory::MediaWithoutSource {
+            r.blockers = vec!["MediaRootDeletion".into()];
+        }
+        w.read.over.lock().unwrap().rows = Some(vec![r]);
+        let d = page(&w, &format!("/issues/{}/{ID_A}", c.as_str())).await;
+        let list = page(&w, &format!("/issues/{}", c.as_str())).await;
+        if crate::handlers::issues::has_actions(c) {
+            assert!(
+                d.contains("id=\"d-action\"") && d.contains(&en("blocker.none")),
+                "{c:?}"
+            );
+            assert!(list.contains("id=\"sel-action\""), "{c:?}");
+        } else {
+            assert!(
+                !d.contains("id=\"d-action\"") && !d.contains(&en("blocker.none")),
+                "{c:?}"
+            );
+            assert!(d.contains(&en("issues.no_action_category")), "{c:?}");
+            assert!(!list.contains("id=\"sel-action\""), "{c:?}");
+            assert!(list.contains(&en("issues.no_action_category")), "{c:?}");
+        }
+    }
+    // media without source: the advice explains the category, not "your explicit choice"
+    {
+        let mut r = row(ID_A, "Item.mkv", IssueCategory::MediaWithoutSource, false);
+        r.blockers = vec!["MediaRootDeletion".into()];
+        w.read.over.lock().unwrap().rows = Some(vec![r]);
+    }
+    let d = page(&w, &format!("/issues/media_without_source/{ID_A}")).await;
+    assert!(d.contains(&en("advice.why.media_without_source")));
+    assert!(!d.contains(&en("help.blocker.media_root_deletion")));
+    // a page where every item is blocked offers no plan, and says why
+    {
+        let mut a = row(ID_A, "Alpha.nfo", IssueCategory::Junk, false);
+        a.blockers = vec!["Sample".into()];
+        let mut b = row(ID_B, "Beta.nfo", IssueCategory::Junk, false);
+        b.blockers = vec!["Recent".into()];
+        w.read.over.lock().unwrap().rows = Some(vec![a, b]);
+    }
+    let list = page(&w, "/issues/junk").await;
+    assert!(!list.contains("id=\"sel-action\"") && list.contains(&en("issues.all_blocked")));
+    // two different blockers: the page advice is not the first row's
+    assert!(list.contains(&en("advice.page_varied")));
+    assert!(!list.contains(&en("help.blocker.sample")));
+}
+
+#[tokio::test]
+async fn severity_filter_is_validated_kept_in_links_and_critical_comes_first() {
+    let w = World::new(Arc::new(AllowGuard));
+    {
+        let warn = row(ID_A, "Warned.nfo", IssueCategory::Permission, false);
+        let mut crit = row(ID_B, "Zcritical.nfo", IssueCategory::Permission, false);
+        crit.severity = Severity::Critical;
+        let mut crit2 = row(
+            ID_UNKNOWN,
+            "Ycritical.nfo",
+            IssueCategory::Permission,
+            false,
+        );
+        crit2.severity = Severity::Critical;
+        w.read.over.lock().unwrap().rows = Some(vec![warn, crit, crit2]);
+    }
+    let all = page(&w, "/issues/permission").await;
+    assert!(all.contains("name=\"severity\""));
+    assert!(
+        all.find("Zcritical.nfo").unwrap() < all.find("Warned.nfo").unwrap(),
+        "critical first by default"
+    );
+    let crit = page(&w, "/issues/permission?severity=critical&per_page=1").await;
+    assert!(!crit.contains("Warned.nfo"));
+    assert!(crit.contains("value=\"critical\" selected"));
+    assert!(
+        crit.contains("severity=critical"),
+        "the pager keeps the filter"
+    );
+    assert!(crit.contains("1 on this page | 2 in this list"));
+    let q = w.read.issue_queries.lock().unwrap().last().unwrap().clone();
+    assert_eq!(q.severity, Some(Severity::Critical));
+    assert_eq!(q.sort, IssueSort::Severity);
+    let warn = page(&w, "/issues/permission?severity=warning").await;
+    assert!(warn.contains("Warned.nfo") && !warn.contains("critical.nfo"));
+    assert!(
+        page(&w, "/issues/permission?severity=all")
+            .await
+            .contains("Warned.nfo")
+    );
+    for bad in ["fatal", "CRITICAL1", "1"] {
+        let (s, _, body) = fetch(
+            &w,
+            &format!("/issues/permission?severity={bad}"),
+            "en",
+            false,
+        )
+        .await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
+        assert!(body.contains("severity: use critical, warning, info or all"));
+    }
+    // one hidden recent item: singular, in both languages
+    {
+        let mut fresh = row(ID_A, "Fresh.nfo", IssueCategory::Junk, false);
+        fresh.age_basis = NOW - DAY / 2;
+        w.read.over.lock().unwrap().rows = Some(vec![fresh]);
+    }
+    let (_, _, fr_body) = fetch(&w, "/issues/junk", "fr", false).await;
+    assert!(fr_body.contains("1 élément récent est masqué (moins de 2 jours)."));
+}
+
+#[tokio::test]
+async fn torrent_rows_are_named_after_the_torrent_and_show_the_queue_state() {
+    let w = World::new(Arc::new(AllowGuard));
+    {
+        let mut r = row(
+            ID_A,
+            "Black.Doves.S01.1080p",
+            IssueCategory::ArrQueue,
+            false,
+        );
+        r.unit_kind = "torrent";
+        r.subject = "q:sonarr:12".into();
+        r.paths = vec![];
+        r.torrents = vec![TorrentVm {
+            hash: "71d07900".repeat(5),
+            name: "Black.Doves.S01.1080p".into(),
+            state: "stalledUP".into(),
+        }];
+        r.evidence = vec![ev(
+            "note",
+            "note.arr_queue",
+            &[("arr_status", "warning"), ("arr_state", "importBlocked")],
+        )];
+        let mut other = r.clone();
+        other.id = ID_B.into();
+        other.subject = "q:sonarr:13".into();
+        w.read.over.lock().unwrap().rows = Some(vec![r, other]);
+    }
+    let list = page(&w, "/issues/arr_queue").await;
+    assert!(list.contains("#i-torrent") && list.contains(&en("issues.kind.torrent_one")));
+    assert!(list.contains("<strong>Black.Doves.S01.1080p</strong>"));
+    assert!(
+        !list.contains(&format!("{}:</span>", en("issues.torrent"))),
+        "name shown twice"
+    );
+    assert!(list.contains("Sonarr queue entry 12") && list.contains("Sonarr queue entry 13"));
+    assert!(list.contains(&en("issues.queue_shared")));
+    assert!(list.contains("import blocked") && !list.contains("importBlocked"));
+    let d = page(&w, &format!("/issues/arr_queue/{ID_A}")).await;
+    assert!(d.contains(&format!(
+        "<span class=\"pill\">{}</span>",
+        en("issues.kind.torrent_one")
+    )));
+    assert!(d.contains("Sonarr queue entry 12") && d.contains("import blocked"));
+}
+
+#[tokio::test]
+async fn qbittorrent_card_lists_the_mappings_when_torrents_are_unmapped() {
+    let w = World::new(Arc::new(AllowGuard));
+    {
+        let mut d = dashboard_vm();
+        d.categories = vec![CategoryCountVm {
+            category: IssueCategory::UnmappedTorrent,
+            count: 3,
+            max_severity: Severity::Warning,
+            info: 0,
+            warning: 3,
+            critical: 0,
+            logical_bytes: 0,
+            potential_bytes: 0,
+        }];
+        d.services = vec![ServiceVm {
+            service: "qbittorrent".into(),
+            state_key: "ok",
+            ok: true,
+            problem: false,
+            version: Some("5.0.0".into()),
+            detail: None,
+            observed_at: NOW,
+            observed_at_iso: "2023-11-14T22:13:20.000Z".into(),
+            current: true,
+            mapping: None,
+        }];
+        w.read.over.lock().unwrap().dashboard = Some(d);
+    }
+    let body = page(&w, "/").await;
+    assert!(body.contains("3 torrents are listed as unmapped."));
+    assert!(body.contains(&en("service.help.unmapped_torrents")));
+    assert!(body.contains(&en("service.mapping.configured")));
+    assert!(body.contains("<code>/downloads/movies</code>"));
+    assert!(body.contains("href=\"/issues/unmapped_torrent\""));
+    assert!(!body.contains(&en("service.mapping.rescan")));
 }

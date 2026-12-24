@@ -9,9 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use removarr_domain::error::{ErrorClass, PortError};
-use removarr_domain::evidence::{
-    Completeness, ContentProof, Evidence, EvidenceKind, IdentityProof, Provenance,
-};
+use removarr_domain::evidence::{Completeness, Evidence, Provenance};
 use removarr_domain::fs::PhysicalId;
 use removarr_domain::gain::PlanGains;
 use removarr_domain::ids::{PlanId, SessionId};
@@ -87,6 +85,8 @@ pub enum IssueSort {
 pub struct IssueQuery {
     pub category: Option<IssueCategory>,
     pub min_severity: Option<Severity>,
+    /// Only issues of exactly this severity.
+    pub severity: Option<Severity>,
     pub offset: u64,
     /// Clamped to 1..=1000; 0 means the default 100.
     pub limit: u64,
@@ -444,54 +444,7 @@ fn evidence_vm(
     issues_session: Option<&str>,
     latest_session: Option<&str>,
 ) -> EvidenceVm {
-    let (kind, summary) = match &e.kind {
-        EvidenceKind::Physical { path, sig } => (
-            "physical",
-            format!("{path} ({} bytes, {} link(s))", sig.size, sig.nlink),
-        ),
-        EvidenceKind::SamePhysical { a, b } => (
-            "same_physical",
-            format!("inode {}:{} = {}:{}", a.dev, a.ino, b.dev, b.ino),
-        ),
-        EvidenceKind::Content { a, b, proof } => {
-            let p = match proof {
-                ContentProof::None => "no proof".to_string(),
-                ContentProof::NameSize => "name and size only".to_string(),
-                ContentProof::Semantic { score_milli } => {
-                    format!("semantic score {score_milli}/1000")
-                }
-                ContentProof::Sampled => "sampled".to_string(),
-                ContentProof::Identical { compared_at } => format!(
-                    "identical (full compare at {})",
-                    iso(compared_at.as_millis())
-                ),
-                ContentProof::Differs { offset } => format!("differs at byte {offset}"),
-            };
-            ("content", format!("{a} vs {b}: {p}"))
-        }
-        EvidenceKind::Identity { subject, proof } => match subject.strip_prefix("note:") {
-            Some(code) if matches!(proof, IdentityProof::None) => ("note", code.to_string()),
-            _ => ("identity", format!("{subject}: {proof:?}")),
-        },
-        EvidenceKind::Quality { subject, .. } => ("quality", subject.clone()),
-        EvidenceKind::TorrentHolds {
-            hash,
-            state,
-            progress,
-            path,
-        } => (
-            "torrent_holds",
-            format!(
-                "torrent {} holds {path} ({state:?}, {:.0}%)",
-                hash.as_str(),
-                progress * 100.0
-            ),
-        ),
-        EvidenceKind::ServiceUnavailable { service, reason } => (
-            "service_unavailable",
-            format!("{} unavailable: {reason}", service.as_str()),
-        ),
-    };
+    let (kind, code, params, summary) = crate::evidence_text::describe(&e.kind);
     let provenance = match &e.provenance {
         Provenance::Filesystem { .. } => "filesystem",
         Provenance::Qbittorrent { .. } => "qbittorrent",
@@ -509,6 +462,11 @@ fn evidence_vm(
     EvidenceVm {
         kind,
         summary: clean(&summary),
+        code,
+        params: params
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), clean(&v)))
+            .collect(),
         provenance,
         observed_at: e.observed_at.as_millis(),
         observed_at_iso: iso(e.observed_at.as_millis()),
@@ -543,7 +501,12 @@ fn unit_view(unit: &Unit) -> (&'static str, String, Vec<String>) {
                 v,
             )
         }
-        Unit::Torrent(h) => ("torrent", format!("torrent {}", h.as_str()), vec![]),
+        // Named after its torrent by the caller; the short hash when the torrent is unknown.
+        Unit::Torrent(h) => (
+            "torrent",
+            h.as_str().get(..8).unwrap_or(h.as_str()).to_string(),
+            vec![],
+        ),
         Unit::Pair { a, b } => (
             "pair",
             a.rel.file_name().unwrap_or(a.root.as_str()).to_string(),
@@ -1120,7 +1083,7 @@ impl Reporter {
         let path = "COALESCE(json_extract(unit,'$.File.rel'), json_extract(unit,'$.Folder.dir.rel'), json_extract(unit,'$.Pair.a.rel'), '')";
         let root = "COALESCE(json_extract(unit,'$.File.root'), json_extract(unit,'$.Folder.dir.root'), json_extract(unit,'$.Pair.a.root'), '')";
         let name = format!(
-            "CASE WHEN json_type(unit,'$.Torrent') IS NOT NULL THEN 'torrent ' || json_extract(unit,'$.Torrent') \
+            "CASE WHEN json_type(unit,'$.Torrent') IS NOT NULL THEN COALESCE((SELECT t.name FROM torrents t WHERE t.hash = json_extract(issues.unit,'$.Torrent') LIMIT 1), json_extract(unit,'$.Torrent')) \
              ELSE COALESCE(NULLIF(replace({path}, rtrim({path}, replace({path}, '/', '')), ''), ''), {root}) END"
         );
         let mut sql =
@@ -1143,6 +1106,12 @@ impl Reporter {
             sql.push_str(&vec!["?"; allowed.len()].join(","));
             sql.push(')');
             binds.extend(allowed.into_iter().map(Bind::Text));
+        }
+        if let Some(s) = q.severity {
+            sql.push_str(" AND severity = ?");
+            binds.push(Bind::Text(enum_text(
+                serde_json::to_value(s).map_err(|_| corrupt("severity"))?,
+            )));
         }
         if !q.ids.is_empty() {
             sql.push_str(" AND id IN (");
@@ -1327,7 +1296,7 @@ impl Reporter {
             let blockers: Vec<Blocker> = json(&g::<String>(&r, "blockers")?, "blockers")?;
             let hashes_raw: String = g(&r, "torrent_hashes")?;
             let hashes: Vec<Value> = json(&hashes_raw, "torrent hashes")?;
-            let (unit_kind, name, paths) = unit_view(&unit);
+            let (unit_kind, mut name, paths) = unit_view(&unit);
             let (torrents, annexes, planned) = if q.include_detail {
                 let (annexes, primary): (Vec<String>, Vec<String>) = match &unit {
                     Unit::Folder { dir, annexes, .. } => (
@@ -1359,6 +1328,11 @@ impl Reporter {
                 t.truncate(3);
                 (t, Vec::new(), Vec::new())
             };
+            if let Unit::Torrent(h) = &unit
+                && let Some(t) = torrents.iter().find(|t| t.hash == h.as_str())
+            {
+                name.clone_from(&t.name);
+            }
             let first_seen: i64 = g(&r, "first_seen_at")?;
             let combined = removarr_domain::evidence::combined_completeness(&evidence);
             rows.push(IssueRowVm {
@@ -2129,6 +2103,14 @@ mod tests {
         let mut out = vec![];
         describe_target(&t, &mut out);
         assert_eq!(out, ["torrent:abc"]);
+    }
+
+    #[test]
+    fn a_torrent_unit_is_a_torrent_named_by_its_short_hash_by_default() {
+        let h = removarr_domain::torrent::TorrentHash::new("71d07900".repeat(5)).unwrap();
+        let (kind, name, paths) = unit_view(&Unit::Torrent(h));
+        assert_eq!((kind, name.as_str()), ("torrent", "71d07900"));
+        assert!(paths.is_empty());
     }
 
     #[test]

@@ -334,6 +334,52 @@ impl Ctx {
         removarr_reporting::timefmt::local_of_iso(iso)
     }
 
+    /// A rooted path (`media-58d6c251:Movies/a.mkv`) with the root kind instead of the root id
+    /// (`Media: Movies/a.mkv`). Any other text is returned unchanged.
+    #[must_use]
+    pub fn rooted(&self, p: &str) -> String {
+        let Some((root, rel)) = p.split_once(':') else {
+            return p.to_string();
+        };
+        let key = match root {
+            "completed" => "root.completed",
+            "incomplete" => "root.incomplete",
+            r if r.starts_with("media-") => "root.media",
+            _ => return p.to_string(),
+        };
+        self.tr
+            .fmt("root.path", &[("root", self.tr.t(key)), ("rel", rel)])
+    }
+
+    /// Translated text of one evidence entry and its technical detail (empty when none). An
+    /// unknown code falls back to the English summary of the read model.
+    #[must_use]
+    pub fn evidence(&self, e: &removarr_reporting::EvidenceVm) -> (String, String) {
+        let detail = e.params.get("detail").cloned().unwrap_or_default();
+        let Some(text) = self.tr.get(&format!("evtext.{}", e.code)) else {
+            return (e.summary.clone(), String::new());
+        };
+        let mut out = text.to_string();
+        for (k, v) in &e.params {
+            let shown = match k.as_str() {
+                "detail" => continue,
+                "path" | "a" | "b" | "subject" => self.rooted(v),
+                "size" => bytes(v.parse().unwrap_or(0)),
+                "at" => self.local(v),
+                "torrent_state" => self.coded("torrent_state", v),
+                "arr_status" => self.coded("arr_status", v),
+                "arr_state" => self.coded("arr_state", v),
+                "field" => self
+                    .tr
+                    .get(&format!("service.mapping.field.{v}"))
+                    .map_or_else(|| v.clone(), str::to_string),
+                _ => v.clone(),
+            };
+            out = out.replace(&format!("{{{k}}}"), &shown);
+        }
+        (out, detail)
+    }
+
     /// SRI value of the pinned HTMX file (`integrity` attribute of the script tag).
     #[must_use]
     pub fn htmx_sri(&self) -> &'static str {
