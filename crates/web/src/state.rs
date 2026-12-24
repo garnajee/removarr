@@ -202,6 +202,11 @@ pub struct WebSettings {
     pub configured_services: Vec<ServiceKind>,
     /// `REMOVARR_QBIT_PATH_MAP` entries, shown next to qBittorrent mapping errors.
     pub qbit_path_map: Vec<PathMapRow>,
+    /// `REMOVARR_EXPECTED_OWNER` (`uid`, `gid`): the identity a host-side fix gives access to.
+    pub expected_owner: (u32, u32),
+    /// Root label and the absolute path removarr sees for it. Rendered only inside the
+    /// host-side command of a permission item removarr cannot fix itself.
+    pub root_paths: Vec<(String, String)>,
 }
 
 /// One path mapping entry for display: the service prefix as configured, and where it lands

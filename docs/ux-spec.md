@@ -17,7 +17,8 @@ routes marked NOT BUILT have no backend yet, and the page must degrade as specif
 3. Colour is never the only carrier: every status = text label + icon glyph (shape differs per level) + colour.
 4. Numbers never merge: potential, expected, attributable, observed and added cost are always separate, each with its label.
 5. Everything is dated. A value that comes from an older observation says "as observed at <time>".
-6. No absolute host path is ever rendered; paths are `root:relative/path` (contract of the views).
+6. No absolute host path is ever rendered; paths are `root:relative/path` (contract of the views). One exception: the
+   server command of a permission item removarr cannot fix (section 5, blockers), which needs the path as removarr sees it.
 7. Dry run is a global banner (the mode is read once at startup) and every execute-type control reads "Simulate" in dry run.
 
 ## 2. Page shell and navigation
@@ -328,6 +329,11 @@ Sections, in order:
    each = icon + translated blocker title (`blocker.<code>`) + one sentence explanation (`blocker.<code>.help`) + what resolves it
    (`blocker.<code>.fix`). Heading says "This item will be excluded from any plan until its blockers are resolved". Unknown codes
    fall back to `blocker.unknown` with the raw code (code is a static identifier, safe).
+   A permission item removarr does not own (blocker `PermissionDenied`) is advised "fix it on the server"
+   (`advice.fix_outside`) and shows a "What to fix on the server" block: owner `uid:gid`, mode, what removarr's identity
+   needs, and one shell command to run on the host, outside the container (`chmod g+wx`/`g+rw` when the entry already
+   has removarr's group, else `chown UID:GID` to `REMOVARR_EXPECTED_OWNER`), with the path quoted for `sh` and a note
+   that `/data` stands for the host folder mounted there. `FixMode` is recommended only for an entry removarr owns.
 4. **Evidence** (`EvidenceVm[]`): cards, each: kind title (`evidence.kind.<kind>`), summary (sanitized text), provenance
    (`evidence.provenance.<value>`), observed time, a **currency badge**: `current` -> "Current (latest scan)" green check; else
    "Dated observation (<time>)" (`issues.dated`) neutral-with-clock glyph. Completeness badge per card: complete (check),

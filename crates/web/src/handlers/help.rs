@@ -13,7 +13,7 @@ use crate::error::WebError;
 use crate::forms::{self, MAX_SEARCH_CHARS};
 
 /// General notions: `help.term.<slug>` and `help.def.<slug>`.
-const BASICS: [&str; 24] = [
+const BASICS: [&str; 25] = [
     "scan",
     "issue",
     "plan",
@@ -38,6 +38,7 @@ const BASICS: [&str; 24] = [
     "ignore",
     "job",
     "capabilities",
+    "host_fix",
 ];
 
 /// Labels shown on the issue rows: (slug, term key); definitions are `help.def.<slug>` or

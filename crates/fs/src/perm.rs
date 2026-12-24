@@ -4,6 +4,8 @@
 //! Heuristic limits (documented for the issue engine): classic owner/group/other mode bits are
 //! evaluated for the expected identity. Supplementary groups, POSIX ACLs, immutable flags and
 //! read-only mounts are invisible to `stat`, so the verdict is "cannot be proven writable".
+//! An owner other than the expected identity is reported only when it costs access: a file the
+//! identity cannot read and write, a directory with content it cannot modify.
 
 use std::collections::BTreeSet;
 
@@ -27,6 +29,24 @@ pub fn can_modify_dir(sig: &EntrySignature, uid: u32, gid: u32) -> bool {
         sig.mode & 0o7
     };
     class_bits & 0o3 == 0o3
+}
+
+/// True when `(uid, gid)` can read and write a file with this signature (first matching
+/// permission class, as [`can_modify_dir`]). The owner of a file is irrelevant to removarr
+/// otherwise: a root-owned `0666` file is as usable as one it owns.
+#[must_use]
+pub fn can_rw_file(sig: &EntrySignature, uid: u32, gid: u32) -> bool {
+    if uid == 0 {
+        return true;
+    }
+    let class_bits = if sig.uid == uid {
+        (sig.mode >> 6) & 0o7
+    } else if sig.gid == gid {
+        (sig.mode >> 3) & 0o7
+    } else {
+        sig.mode & 0o7
+    };
+    class_bits & 0o6 == 0o6
 }
 
 #[must_use]
@@ -64,19 +84,22 @@ pub fn findings(inv: &RootInventory, owner: (u32, u32)) -> Vec<PermissionFinding
                 parents_with_children.contains(&e.path.rel),
             ),
             EntryKind::File => {
-                if (e.sig.uid, e.sig.gid) != (uid, gid) {
+                // Ownership matters only through access: a file another identity owns is a
+                // finding only when the expected identity cannot read and write it.
+                if e.sig.uid == uid {
+                    if e.sig.mode & 0o200 == 0 {
+                        out.push(PermissionFinding {
+                            path: e.path.clone(),
+                            kind: PermissionKind::NotWritableByOwner,
+                        });
+                    }
+                } else if !can_rw_file(&e.sig, uid, gid) {
                     out.push(PermissionFinding {
                         path: e.path.clone(),
                         kind: PermissionKind::OwnerMismatch {
                             uid: e.sig.uid,
                             gid: e.sig.gid,
                         },
-                    });
-                }
-                if e.sig.uid == uid && e.sig.mode & 0o200 == 0 {
-                    out.push(PermissionFinding {
-                        path: e.path.clone(),
-                        kind: PermissionKind::NotWritableByOwner,
                     });
                 }
             }
@@ -95,7 +118,11 @@ fn push_dir_findings(
     gid: u32,
     has_children: bool,
 ) {
-    if (sig.uid, sig.gid) != (uid, gid) {
+    // A directory matters only when something inside it must be created, renamed or unlinked.
+    if !has_children || can_modify_dir(sig, uid, gid) {
+        return;
+    }
+    if sig.uid != uid {
         out.push(PermissionFinding {
             path: path.clone(),
             kind: PermissionKind::OwnerMismatch {
@@ -104,10 +131,8 @@ fn push_dir_findings(
             },
         });
     }
-    if has_children && !can_modify_dir(sig, uid, gid) {
-        out.push(PermissionFinding {
-            path,
-            kind: PermissionKind::ParentNotWritable,
-        });
-    }
+    out.push(PermissionFinding {
+        path,
+        kind: PermissionKind::ParentNotWritable,
+    });
 }

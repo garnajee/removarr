@@ -184,7 +184,13 @@ pub fn build_plan(
                             arrplans::delete_replaced(&facts, issue, kind, ctx.origin)
                         }
                         IssueAction::CleanupStalled => fsplans::cleanup_stalled(&facts, issue),
-                        IssueAction::FixMode => fsplans::fix_mode(&facts, issue),
+                        // The issue already carries the refusal of an entry the process does
+                        // not own: the builder's own refusal with the same code adds nothing.
+                        IssueAction::FixMode => fsplans::fix_mode(&facts, issue).map_err(|own| {
+                            own.into_iter()
+                                .filter(|b| blockers.iter().all(|c| c.code != b.code))
+                                .collect()
+                        }),
                         IssueAction::RemoveQueueItem => service::remove_queue_item(&facts, issue),
                         IssueAction::ReplaceRelease { .. } => unreachable_unit(),
                     };

@@ -173,6 +173,17 @@ pub(crate) fn permissions(ctx: &Ctx<'_>, out: &mut Vec<Issue>) {
             observed_at: ctx.obs.observed_at,
             completeness: ctx.scope.completeness(path),
         });
+        // Owner and mode as scanned: the item page explains what to change on the server.
+        d.evidence.push(ctx.note(
+            format!(
+                "permission:stat:{}:{}:{:04o}",
+                sig.uid,
+                sig.gid,
+                sig.mode & 0o7777
+            ),
+            ctx.fs_provenance(),
+            Completeness::Complete,
+        ));
         let mut fixable_only = true;
         for k in &kinds {
             let text = match k {

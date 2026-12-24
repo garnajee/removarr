@@ -427,6 +427,12 @@ pub async fn build(
             arr_grab: capabilities.contains(&Capability::ArrGrab),
             configured_services: services.clone(),
             qbit_path_map: qbit_path_map(cfg),
+            expected_owner: (cfg.owner.uid, cfg.owner.gid),
+            root_paths: cfg
+                .roots()
+                .all()
+                .map(|r| (r.id.as_str().to_string(), r.path.clone()))
+                .collect(),
         }),
     };
     let report = WiringReport {

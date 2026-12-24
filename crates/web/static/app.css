@@ -184,6 +184,8 @@ ul.mapping { padding-left: 1.25rem; } ul.mapping li { overflow-wrap: anywhere; m
 .advice { margin: 0; }
 .advice-box { border: 1px solid var(--ok); background: var(--ok-bg); color: var(--ok); border-radius: var(--radius); padding: 0.5rem 0.75rem; margin: var(--gap) 0; }
 .advice-box p { margin: 0; } .advice-box .tag { color: inherit; }
+/* permission item: the command to run on the server, wrapped and selectable */
+.host-fix pre { margin: 0.5rem 0; padding: 0.5rem 0.75rem; border: 1px solid currentColor; border-radius: var(--radius); white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
 .legend-box { margin: 0 0 var(--gap); }
 .legend-list { margin: 0; display: grid; gap: 0.5rem; }
 .legend-list div { display: grid; grid-template-columns: 1fr; gap: 0.25rem; }

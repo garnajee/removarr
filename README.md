@@ -57,7 +57,7 @@ One small Docker image, non-root, for `amd64` and `arm64`. Written in Rust.
    | Completed orphans, unmapped torrents | Completed data that no torrent or path mapping explains |
    | Torrents with missing files, protected torrents | Torrents in a state that blocks any action |
    | ARR queue | Sonarr or Radarr queue items that need attention |
-   | Junk files, symlinks, permissions | Leftovers, links, wrong owner or mode |
+   | Junk files, symlinks, permissions | Leftovers, links, files or folders removarr's user cannot read or change |
    | Media without source | Library files with no download (information only, never deleted) |
 
 3. **Plans.** You pick issues. Removarr builds a plan that shows every action and the space it frees.
@@ -353,7 +353,7 @@ defaults.
 | `REMOVARR_DRY_RUN` | `true` | Change nothing |
 | `REMOVARR_AUTO_MODE` | `false` | Run safe plans automatically |
 | `REMOVARR_*_PATH_MAP` | none | Folder in the app = folder in removarr |
-| `REMOVARR_EXPECTED_OWNER` | `UID:GID` | Owner expected on files, for permission issues |
+| `REMOVARR_EXPECTED_OWNER` | `UID:GID` | Identity checked for permission issues: what it cannot read or write |
 | `REMOVARR_SCAN_INTERVAL_MINUTES` | `1440` | Full scan schedule (`0` = manual only) |
 | `REMOVARR_QBIT_REFRESH_MINUTES` | `60` | qBittorrent refresh, without disk access (`0` = off) |
 | `REMOVARR_USERNAME` | `admin` | Sign-in name |
