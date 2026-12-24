@@ -318,12 +318,20 @@ impl Ctx {
             Some(text) => {
                 let mut out = text.to_string();
                 for (k, v) in &e.params {
-                    out = out.replace(&format!("{{{k}}}"), v);
+                    // Time parameters (`finished_at`) are ISO values: shown in local time.
+                    out = out.replace(&format!("{{{k}}}"), &self.local(v));
                 }
                 out
             }
             None => e.text.clone(),
         }
+    }
+
+    /// Display text of an exact UTC time (`iso` value): local time of the server time zone (`TZ`).
+    /// The `datetime` attributes keep the ISO value.
+    #[must_use]
+    pub fn local(&self, iso: &str) -> String {
+        removarr_reporting::timefmt::local_of_iso(iso)
     }
 
     /// SRI value of the pinned HTMX file (`integrity` attribute of the script tag).

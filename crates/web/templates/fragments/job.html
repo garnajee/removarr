@@ -14,9 +14,9 @@
 <dt>{{ ctx.tr.t("jobs.stage") }}</dt><dd>{{ v.row.stage }}</dd>
 {% if !v.current.is_empty() %}<dt>{{ ctx.tr.t("jobs.current") }}</dt><dd><code class="path" translate="no">{{ v.current }}</code></dd>{% endif %}
 <dt>{{ ctx.tr.t("jobs.lane") }}</dt><dd>{{ v.lane }}</dd>
-<dt>{{ ctx.tr.t("jobs.enqueued_at") }}</dt><dd>{{ v.enqueued_at }}</dd>
-<dt>{{ ctx.tr.t("jobs.started_at") }}</dt><dd>{{ v.started_at }}</dd>
-<dt>{{ ctx.tr.t("jobs.finished_at") }}</dt><dd>{{ v.finished_at }}</dd>
+<dt>{{ ctx.tr.t("jobs.enqueued_at") }}</dt><dd>{{ ctx.local(v.enqueued_at) }}</dd>
+<dt>{{ ctx.tr.t("jobs.started_at") }}</dt><dd>{{ ctx.local(v.started_at) }}</dd>
+<dt>{{ ctx.tr.t("jobs.finished_at") }}</dt><dd>{{ ctx.local(v.finished_at) }}</dd>
 {% if !v.outcome.is_empty() %}<dt>{{ ctx.tr.t("jobs.outcome") }}</dt><dd>{{ ctx.coded("job_status", v.outcome) }}</dd>{% endif %}
 </dl>
 {% if !v.warnings.is_empty() %}<h2>{{ ctx.tr.t("plan.warnings") }}</h2><ul>{% for w in v.warnings %}<li>{% if w == "interrupted by a restart" %}{{ ctx.tr.t("jobs.warning_interrupted") }}{% else %}{{ w }}{% endif %}</li>{% endfor %}</ul>{% endif %}

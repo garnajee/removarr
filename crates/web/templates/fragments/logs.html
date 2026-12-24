@@ -15,7 +15,7 @@
 </form>
 <p role="status">{{ ctx.nm("logs.count", v.vm.matched, v.vm.buffered) }}{% if v.vm.truncated %} - {{ ctx.tr.t("logs.truncated") }}{% endif %}</p>
 {% if v.rows.is_empty() %}<p class="state">{{ ctx.tr.t("empty.logs") }}</p>{% endif %}
-<ol class="cards">{% for e in v.rows %}<li class="logline"><p>{% call c::badge(e.class, e.icon, ctx.coded("logs", e.level)) %} <time>{{ e.at }}</time> <code translate="no">{{ e.target }}</code></p>
+<ol class="cards">{% for e in v.rows %}<li class="logline"><p>{% call c::badge(e.class, e.icon, ctx.coded("logs", e.level)) %} <time datetime="{{ e.at }}">{{ ctx.local(e.at) }}</time> <code translate="no">{{ e.target }}</code></p>
 <p translate="no">{{ e.message }}</p>
 {% if !e.fields.is_empty() %}<details><summary>{{ ctx.tr.t("logs.fields") }}</summary><dl class="facts">{% for f in e.fields %}<dt translate="no">{{ f.0 }}</dt><dd translate="no">{{ f.1 }}</dd>{% endfor %}</dl></details>{% endif %}</li>{% endfor %}</ol>
 </section>

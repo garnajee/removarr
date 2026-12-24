@@ -1,7 +1,7 @@
 {% import "components.html" as c %}
 <section id="list-region" aria-labelledby="list-heading" hx-history="false">
 <h1 id="list-heading" tabindex="-1">{{ v.title }}</h1>
-{% if let Some(t) = v.snapshot_at %}<p class="muted">{{ ctx.tr.t("issues.snapshot_of") }} <time datetime="{{ t }}">{{ t }}</time></p>{% endif %}
+{% if let Some(t) = v.snapshot_at %}<p class="muted">{{ ctx.tr.t("issues.snapshot_of") }} <time datetime="{{ t }}">{{ ctx.local(t) }}</time></p>{% endif %}
 <form method="get" action="{{ v.base }}" role="search" aria-label="{{ ctx.tr.t("issues.filters") }}" hx-get="{{ v.base }}" hx-target="#list-region" hx-swap="outerHTML" hx-push-url="true">
 <input type="hidden" name="per_page" value="{{ v.per_page }}">
 <div class="row">

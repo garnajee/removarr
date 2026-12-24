@@ -7,7 +7,7 @@
 <thead><tr><th scope="col">{{ ctx.tr.t("plan.created_at") }}</th><th scope="col">{{ ctx.tr.t("plan.status") }}</th><th scope="col">{{ ctx.tr.t("plans.mode") }}</th><th scope="col">{{ ctx.tr.t("plans.actions") }}</th><th scope="col">{{ ctx.tr.t("plans.planned") }}</th><th scope="col">{{ ctx.tr.t("plans.recorded") }}</th></tr></thead>
 <tbody>
 {% for r in v.rows %}<tr>
-<td data-label="{{ ctx.tr.t("plan.created_at") }}"><a href="/plans/{{ r.id }}"><time datetime="{{ r.created_at }}">{{ r.created_at }}</time></a></td>
+<td data-label="{{ ctx.tr.t("plan.created_at") }}"><a href="/plans/{{ r.id }}"><time datetime="{{ r.created_at }}">{{ ctx.local(r.created_at) }}</time></a></td>
 <td data-label="{{ ctx.tr.t("plan.status") }}">{{ ctx.coded("plan_status", r.status) }}</td>
 <td data-label="{{ ctx.tr.t("plans.mode") }}">{% if r.dry_run %}{{ ctx.tr.t("mode.dry_run") }}{% else %}{{ ctx.tr.t("mode.live") }}{% endif %}{% if r.auto %} <span class="tag">{{ ctx.tr.t("plans.auto") }}</span>{% endif %}</td>
 <td data-label="{{ ctx.tr.t("plans.actions") }}">{{ ctx.nm("plans.actions_count", r.actions, r.done) }}{% if r.failed > 0 %} - {{ ctx.tn("plans.failed", r.failed) }}{% endif %}</td>

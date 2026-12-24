@@ -20,7 +20,7 @@
 {% if v.row.potential_counted_bytes != v.row.potential_bytes %}<dt>{{ ctx.tr.t("gain.potential_counted") }}</dt><dd>{{ v.potential_counted }} <span class="tag">{{ ctx.tr.t("space.overlap_note") }}</span></dd>{% endif %}
 <dt>{{ ctx.tr.t("issues.col.age") }}</dt><dd>{{ ctx.tn("unit.day", v.view.age_days) }}</dd>
 <dt>{{ ctx.tr.t("issues.col.torrents") }}</dt><dd>{{ v.view.torrents }}</dd>
-<dt>{{ ctx.tr.t("issues.first_seen") }}</dt><dd><time datetime="{{ v.first_seen }}">{{ v.first_seen }}</time></dd>
+<dt>{{ ctx.tr.t("issues.first_seen") }}</dt><dd><time datetime="{{ v.first_seen }}">{{ ctx.local(v.first_seen) }}</time></dd>
 <dt>{{ ctx.tr.t("issues.completeness") }}</dt><dd>{{ ctx.coded("completeness", v.row.completeness.state) }}</dd>
 <dt>{{ ctx.tr.t("detail.outcome") }}</dt><dd>{{ ctx.coded("outcome", v.outcome) }}</dd>
 </dl>
@@ -54,7 +54,7 @@
 <ul class="cards">{% for e in v.row.evidence %}<li class="card {% if e.current %}ok{% else %}info{% endif %}">
 <p><strong>{{ ctx.coded("evidence", e.kind) }}</strong> <span class="pill">{% if e.current %}{{ ctx.tr.t("evidence.current") }}{% else %}{{ ctx.tr.t("issues.dated") }}{% endif %}</span></p>
 <p>{{ e.summary }}</p>
-<p class="tag">{{ ctx.tr.t("evidence.observed_at") }} <time datetime="{{ e.observed_at_iso }}">{{ e.observed_at_iso }}</time> - {{ ctx.coded("provenance", e.provenance) }}</p>
+<p class="tag">{{ ctx.tr.t("evidence.observed_at") }} <time datetime="{{ e.observed_at_iso }}">{{ ctx.local(e.observed_at_iso) }}</time> - {{ ctx.coded("provenance", e.provenance) }}</p>
 </li>{% endfor %}</ul>
 {% if v.row.ignored %}
 <h2>{{ ctx.tr.t("ignore.restore_title") }}</h2>

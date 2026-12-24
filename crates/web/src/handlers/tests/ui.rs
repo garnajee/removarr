@@ -998,6 +998,15 @@ async fn dashboard_states_are_labelled_never_colour_only() {
     d.space.potential_overlap_excluded_bytes = 10;
     w.read.over.lock().unwrap().dashboard = Some(d);
     let body = page(&w, "/").await;
+    // times: ISO UTC in the machine attribute, local time (TZ) as the text
+    let shown = removarr_reporting::timefmt::local(1_700_000_000_000);
+    assert!(
+        body.contains(&format!(
+            "<time datetime=\"2023-11-14T22:13:20.000Z\">{shown}</time>"
+        )),
+        "last scan time"
+    );
+    assert!(!body.contains(">2023-11-14T22:13:20.000Z<"));
     for k in [
         "state.stale",
         "state.incomplete",
