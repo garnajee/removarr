@@ -733,7 +733,9 @@ impl Ctx<'_> {
     }
 
     /// Every affected hash still holds one of the action's paths (file candidate or content
-    /// directory). Actions without paths (`RemoveTorrentTask`) have nothing to hold.
+    /// directory), or a file sharing the live inode of one of them (a cross-seed hardlink,
+    /// counted by `check_live_holders` too). Actions without paths (`RemoveTorrentTask`) have
+    /// nothing to hold.
     async fn check_hashes_hold(
         &self,
         live: &mut LiveReads,
@@ -766,7 +768,7 @@ impl Ctx<'_> {
                     continue;
                 }
             };
-            if !holds(t, &files, paths) {
+            if !holds(t, &files, paths) && !self.holds_inode(&files, paths).await {
                 out.push(Blocker::new(
                     BlockerCode::ChangedSincePlanning,
                     format!(
@@ -777,5 +779,31 @@ impl Ctx<'_> {
             }
         }
         Ok(())
+    }
+
+    /// Whether a mapped file of the torrent is, right now, the same physical file as one of
+    /// the action's file paths. Unreadable entries never count as held.
+    async fn holds_inode(&self, files: &[TorrentFile], paths: &[RootedPath]) -> bool {
+        let mut action_inodes = BTreeSet::new();
+        for p in paths {
+            if let Ok(Some(sig)) = self.stat(p).await
+                && sig.kind == EntryKind::File
+            {
+                action_inodes.insert(sig.phys());
+            }
+        }
+        if action_inodes.is_empty() {
+            return false;
+        }
+        for c in files.iter().flat_map(|f| f.candidates.iter()) {
+            if let MappedPath::Mapped { path, .. } = c
+                && let Ok(Some(sig)) = self.stat(path).await
+                && sig.kind == EntryKind::File
+                && action_inodes.contains(&sig.phys())
+            {
+                return true;
+            }
+        }
+        false
     }
 }

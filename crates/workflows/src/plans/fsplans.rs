@@ -115,8 +115,13 @@ pub(crate) fn consolidate<'a>(f: &Facts<'a>, issue: &Issue) -> UnitResult<'a> {
             b.push(sample_blocker(p));
         }
     }
+    // Holders by path and by inode, as the execution-time check counts them: a cross-seed
+    // torrent holding a hardlink of the source under another path is stopped, rechecked and
+    // resumed with the others instead of refusing the plan at execution.
     let mut hashes = f.holders(&s.path);
     hashes.extend(f.holders(&t.path));
+    hashes.extend(f.inode_holders(&s.sig.phys()));
+    hashes.extend(f.inode_holders(&t.sig.phys()));
     let (states, tb) = f.torrent_states(&hashes);
     b.extend(tb);
     if !b.is_empty() {
