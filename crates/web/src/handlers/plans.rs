@@ -306,7 +306,8 @@ fn outcomes(ctx: &Ctx, r: &PlanReportVm, v: &mut PlanView) {
             .replace("{causes}", &causes.join(", "));
     }
     // next step -> kind -> action numbers, in first-seen order
-    let mut steps: Vec<(&str, Vec<(String, Vec<String>)>)> = Vec::new();
+    type Kinds = Vec<(String, Vec<String>)>;
+    let mut steps: Vec<(&str, Kinds)> = Vec::new();
     for x in &r.remaining {
         let kind = ctx.coded("kind", &x.kind);
         let pos = match steps.iter().position(|(s, _)| *s == x.next_step) {
