@@ -13,6 +13,7 @@ use removarr_domain::jobs::JobStatus;
 use removarr_domain::journal::ActionOutcome;
 use removarr_domain::plan::{ActionKind, PlanStatus};
 use removarr_integration_tests::*;
+use removarr_testkit::fake_qbit::{FakeFile, FakeTorrent};
 use removarr_workflows::plans::{IssueAction, PlanRequest};
 
 fn opts() -> Options {
@@ -178,6 +179,62 @@ async fn consolidation_of_a_file_shared_by_two_torrents_resumes_only_the_active_
         "stoppedUP",
         "the torrent that was not active is not resumed"
     );
+}
+
+/// A cross-seed torrent holds a hardlink of the completed file under another path. Planning
+/// must count it like the execution-time check does (path and inode), or the plan is refused
+/// at execution with `TorrentReferencesTarget` and every other action is invalidated.
+#[tokio::test]
+async fn consolidation_counts_a_cross_seed_torrent_that_shares_the_source_inode() {
+    let s = Stack::parity(opts()).await;
+    let ch = fx::CHARLIE;
+    let comp = s.p(&format!("completed/{}", charlie_main()));
+    let linked = s.p(&format!("completed/cross-seed-link/{}", charlie_main()));
+    fs::create_dir_all(linked.parent().unwrap()).unwrap();
+    fs::hard_link(&comp, &linked).unwrap();
+    s.tweak_torrents(|v| {
+        v.push(
+            FakeTorrent::new(&hash('e'), ch, "uploading", 1.0)
+                .paths(
+                    "/data/completed/cross-seed-link",
+                    &format!("/data/completed/cross-seed-link/{ch}"),
+                )
+                .added_on(now_secs() - 10 * 86_400)
+                .file(FakeFile::new(&charlie_main(), 98_304)),
+        );
+    });
+    s.scan().await;
+    let media = s.p(&format!("medias/{CHARLIE_MEDIA}"));
+    let i_comp = ino(&comp);
+    let id = s
+        .issue_id(C::HardlinkMissing, &format!("completed:{}", charlie_main()))
+        .await;
+    let plan = s
+        .create_plan(&PlanRequest::issues(
+            C::HardlinkMissing,
+            vec![id],
+            IssueAction::Consolidate,
+        ))
+        .await;
+    s.approve(&plan).await;
+    assert_eq!(s.execute(plan.id, false).await, JobStatus::Succeeded);
+
+    assert_eq!(
+        s.action_outcomes(plan.id).await,
+        vec![Some(ActionOutcome::Verified)]
+    );
+    assert_eq!(s.plan_status(plan.id).await, PlanStatus::Executed);
+    assert_eq!(ino(&media), i_comp);
+    assert_eq!(ino(&linked), i_comp, "the cross-seed link is untouched");
+    let m = s.qbit_mutations();
+    let stops: Vec<_> = m.iter().filter(|r| r.starts_with("stop ")).collect();
+    assert!(
+        stops.len() == 1 && stops[0].contains(&hash('4')) && stops[0].contains(&hash('e')),
+        "both holders of the inode are stopped and rechecked: {m:?}"
+    );
+    let st = s.qbit.states();
+    assert_eq!(st[&hash('4')], "uploading");
+    assert_eq!(st[&hash('e')], "uploading");
 }
 
 #[tokio::test]

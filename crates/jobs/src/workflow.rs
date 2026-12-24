@@ -14,8 +14,9 @@ use async_trait::async_trait;
 use removarr_domain::error::{ErrorClass, PortError};
 use removarr_domain::ids::{IssueId, PlanId, SessionId, SubjectKey};
 use removarr_domain::jobs::JobKind;
+use removarr_domain::journal::ActionOutcome;
 use removarr_domain::path::RootId;
-use removarr_domain::plan::PlanMode;
+use removarr_domain::plan::{ActionKind, PlanMode, PlanStatus};
 use removarr_domain::ports::{CancelFlag, ScanControl};
 use removarr_domain::session::{ServiceKind, SessionMetrics, SessionStatus};
 use removarr_workflows::actions::{
@@ -369,13 +370,25 @@ impl JobHandler for WorkflowHandler {
                     )
                     .await?;
                 for a in report.actions.iter().filter(|a| !a.outcome.is_success()) {
-                    ctx.progress.warn(&format!(
-                        "action {} ({:?}): {:?}",
-                        a.index, a.kind, a.outcome
-                    ));
+                    ctx.progress
+                        .warn(&outcome_warning(a.index, a.kind, &a.outcome));
                 }
                 if report.interrupted {
                     return Err(JobError::Cancelled);
+                }
+                // A live run succeeds only when the whole plan was executed: a refused,
+                // invalidated or partly executed plan is never shown as a success.
+                if let Some(status) = report.status
+                    && status != PlanStatus::Executed
+                {
+                    return Err(JobError::failed(
+                        ErrorClass::StateChanged,
+                        format!(
+                            "plan {status:?}: {} of {} action(s) verified; see the warnings",
+                            report.verified(),
+                            report.actions.len()
+                        ),
+                    ));
                 }
                 Ok(JobSuccess::default()
                     .with_metric("verified", report.verified() as u64)
@@ -547,5 +560,21 @@ impl CycleEngine for WorkflowHandler {
             complete: s.complete,
             uncertainties: s.uncertainties,
         })
+    }
+}
+
+/// One readable warning line per action that is not verified: its blockers by code and
+/// detail for a refusal, the outcome otherwise.
+fn outcome_warning(index: u32, kind: ActionKind, outcome: &ActionOutcome) -> String {
+    match outcome {
+        ActionOutcome::NotExecuted { blockers } => format!(
+            "action {index} ({kind:?}) not executed: {}",
+            blockers
+                .iter()
+                .map(|b| format!("{:?}: {}", b.code, b.detail))
+                .collect::<Vec<_>>()
+                .join("; ")
+        ),
+        other => format!("action {index} ({kind:?}): {other:?}"),
     }
 }

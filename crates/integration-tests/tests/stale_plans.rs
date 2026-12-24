@@ -5,6 +5,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use removarr_domain::issue::IssueCategory as C;
+use removarr_domain::jobs::JobStatus;
 use removarr_domain::plan::PlanStatus;
 use removarr_integration_tests::*;
 use removarr_testkit::fake_qbit::FakeTorrent;
@@ -74,7 +75,11 @@ async fn a_filesystem_change_after_approval_refuses_execution_before_any_stop() 
     let media = s.p("medias/movies/Charlie Movie (2019)/Charlie Movie (2019) MULTi 1080p WEB.mkv");
     std::fs::write(&media, removarr_testkit::fixture::bytes("other", 98_304)).unwrap();
     let before = world(&s.fx);
-    s.execute(p.id, false).await;
+    assert_eq!(
+        s.execute(p.id, false).await,
+        JobStatus::Failed,
+        "a refused execution is never reported as a success"
+    );
     assert_refused_untouched(&s, p.id, &before).await;
     assert_eq!(s.plan_status(p.id).await, PlanStatus::Invalidated);
     assert_ne!(
