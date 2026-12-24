@@ -32,8 +32,8 @@
 <h2>{{ ctx.tr.t("plan.details") }}</h2>
 <dl class="facts">
 <dt>{{ ctx.tr.t("plan.origin") }}</dt><dd>{{ ctx.coded("origin", v.origin) }}</dd>
-<dt>{{ ctx.tr.t("plan.created_at") }}</dt><dd><time datetime="{{ v.created_at }}">{{ v.created_at }}</time></dd>
-<dt>{{ ctx.tr.t("plan.expires_at") }}</dt><dd><time datetime="{{ v.expires_at }}">{{ v.expires_at }}</time></dd>
+<dt>{{ ctx.tr.t("plan.created_at") }}</dt><dd><time datetime="{{ v.created_at }}">{{ ctx.local(v.created_at) }}</time></dd>
+<dt>{{ ctx.tr.t("plan.expires_at") }}</dt><dd><time datetime="{{ v.expires_at }}">{{ ctx.local(v.expires_at) }}</time></dd>
 <dt>{{ ctx.tr.t("plan.max_tier") }}</dt><dd>{{ ctx.coded("tier", v.max_tier) }}</dd>
 </dl>
 {% if let Some(r) = v.report %}

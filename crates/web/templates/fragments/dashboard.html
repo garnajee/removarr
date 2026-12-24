@@ -10,12 +10,12 @@
 <div class="card">
 <h2>{{ ctx.tr.t("dashboard.scan") }}</h2>
 {% if let Some(sc) = v.vm.last_scan %}
-<p>{{ ctx.tr.t("dashboard.last_scan") }}: {% if let Some(t) = sc.finished_at_iso %}<time datetime="{{ t }}">{{ t }}</time>{% else %}{{ ctx.tr.t("dashboard.running") }}{% endif %}</p>
+<p>{{ ctx.tr.t("dashboard.last_scan") }}: {% if let Some(t) = sc.finished_at_iso %}<time datetime="{{ t }}">{{ ctx.local(t) }}</time>{% else %}{{ ctx.tr.t("dashboard.running") }}{% endif %}</p>
 {% if sc.stale %}<p class="state stale" role="status">{% call c::badge("warn", "alert-triangle", ctx.tr.t("state.stale")) %} {{ ctx.tr.t("state.stale_text") }}</p>{% endif %}
 {% if !sc.complete %}<p class="state incomplete" role="status">{% call c::badge("warn", "alert-triangle", ctx.tr.t("state.incomplete")) %} {{ ctx.tr.t("state.incomplete_text") }}</p>{% endif %}
 <dl class="meta"><div><dt>{{ ctx.tr.t("dashboard.entries") }}</dt><dd>{{ sc.entries_scanned }}</dd></div><div><dt>{{ ctx.tr.t("dashboard.scan_errors") }}</dt><dd>{{ sc.scan_errors }}</dd></div></dl>
 {% else %}<p class="state" role="status">{{ ctx.tr.t("empty.no_scan") }}</p>{% endif %}
-<p>{{ ctx.tr.t("dashboard.next_scan") }}: {% if let Some(t) = v.next_scan %}<time datetime="{{ t }}">{{ t }}</time>{% else %}{{ ctx.tr.t("dashboard.none") }}{% endif %}</p>
+<p>{{ ctx.tr.t("dashboard.next_scan") }}: {% if let Some(t) = v.next_scan %}<time datetime="{{ t }}">{{ ctx.local(t) }}</time>{% else %}{{ ctx.tr.t("dashboard.none") }}{% endif %}</p>
 <form method="post" action="/scan">{% call c::csrf(ctx.chrome.csrf) %}<button type="submit" class="primary">{{ ctx.tr.t("command.scan") }}</button></form>
 </div>
 <div class="card">
@@ -28,7 +28,7 @@
 </dl>
 {% if v.vm.space.potential_overlap_excluded_bytes > 0 %}<p class="tag">{{ ctx.tr.t("space.overlap_note") }}: {{ v.overlap }}</p>{% endif %}
 <p class="tag">{{ ctx.tr.t("space.not_a_promise") }}</p>
-{% if let Some(t) = v.vm.space.observed_at_iso %}<p class="tag">{{ ctx.tr.t("dashboard.as_observed_at") }} <time datetime="{{ t }}">{{ t }}</time></p>{% endif %}
+{% if let Some(t) = v.vm.space.observed_at_iso %}<p class="tag">{{ ctx.tr.t("dashboard.as_observed_at") }} <time datetime="{{ t }}">{{ ctx.local(t) }}</time></p>{% endif %}
 </div>
 <div class="card {% if v.vm.auto.paused %}warn{% endif %}">
 <h2>{{ ctx.tr.t("nav.auto") }}</h2>
@@ -61,7 +61,7 @@
 {% endif %}
 <p>{% if let Some(l) = sv.issues_link %}<a href="{{ l.0 }}">{{ l.1 }}</a> · {% endif %}<a href="/logs">{{ ctx.tr.t("nav.logs") }}</a></p>
 </details>{% else %}<strong>{{ sv.name }}</strong> {% call c::badge(sv.level, sv.icon, sv.state) %}{% if let Some(ver) = sv.version %} <span class="tag">{{ ver }}</span>{% endif %}{% endif %}
-{% if !sv.current %}<p class="tag">{{ ctx.tr.t("dashboard.as_of_last_scan") }} <time datetime="{{ sv.observed_at }}">{{ sv.observed_at }}</time></p>{% endif %}</li>
+{% if !sv.current %}<p class="tag">{{ ctx.tr.t("dashboard.as_of_last_scan") }} <time datetime="{{ sv.observed_at }}">{{ ctx.local(sv.observed_at) }}</time></p>{% endif %}</li>
 {% endfor %}
 </ul>
 <details><summary>{{ ctx.tr.t("dashboard.service_actions") }}</summary>

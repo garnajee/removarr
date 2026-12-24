@@ -41,6 +41,10 @@ pub async fn run(cfg: Config) -> u8 {
     for line in cfg.startup_summary() {
         tracing::info!("{line}");
     }
+    tracing::info!(
+        time_zone = %removarr_reporting::timefmt::zone_name(),
+        "web UI times shown in this time zone (TZ)"
+    );
     let guard = match wiring::auth_guard(&cfg) {
         Ok(g) => g,
         Err(e) => {

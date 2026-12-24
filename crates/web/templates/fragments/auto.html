@@ -9,5 +9,5 @@
 <p>{{ ctx.tr.t("auto.pause_reason") }}: {{ r }}</p><p>{{ ctx.tr.t("auto.resume_help") }}</p>
 <form method="post" action="/auto/resume">{% call c::csrf(ctx.chrome.csrf) %}<button type="submit">{{ ctx.tr.t("command.resume_auto") }}</button></form></div>
 {% else if v.enabled %}<p class="panel-ok">{{ ctx.tr.t("auto.not_paused") }}</p>{% endif %}
-{% if let Some(t) = v.next_scan %}<p>{{ ctx.tr.t("dashboard.next_scan") }}: <time datetime="{{ t }}">{{ t }}</time></p>{% endif %}
+{% if let Some(t) = v.next_scan %}<p>{{ ctx.tr.t("dashboard.next_scan") }}: <time datetime="{{ t }}">{{ ctx.local(t) }}</time></p>{% endif %}
 </section>

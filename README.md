@@ -360,6 +360,7 @@ defaults.
 | `REMOVARR_COOKIE_SECURE` | `true` | Session cookie over HTTPS only |
 | `REMOVARR_TRUSTED_PROXIES` | empty | Reverse proxy addresses or networks |
 | `REMOVARR_LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` |
+| `TZ` | `UTC` | Time zone of the times shown in the web UI (e.g. `Europe/Paris`) |
 
 **Several media folders with no common parent** (for example `films/` and `series/` directly in `DATA_DIR`, next to
 `completed/`): `MEDIA_DIR` takes one folder only. Edit the `REMOVARR_MEDIA_ROOTS` line of `docker-compose.yml`:
