@@ -30,6 +30,7 @@ One small Docker image, non-root, for `amd64` and `arm64`. Written in Rust.
 ## Contents
 
 - [What it does](#what-it-does)
+- [Screenshots](#screenshots)
 - [Safety](#safety)
 - [Install with Docker Compose (recommended)](#install-with-docker-compose-recommended)
 - [First dry run](#first-dry-run)
@@ -62,6 +63,34 @@ One small Docker image, non-root, for `amd64` and `arm64`. Written in Rust.
 3. **Plans.** You pick issues. Removarr builds a plan that shows every action and the space it frees.
 4. **Executes** the plan once you approve it, step by step, then checks the result.
 5. **Reports** history, freed space and statistics.
+
+## Screenshots
+
+Taken from the [demo environment](#development) (synthetic data, dry run).
+
+<table>
+  <tr>
+    <td width="50%"><img src="https://github.com/user-attachments/assets/066d101b-3942-4caa-9463-fd0e82d5402c" alt="Dashboard: overall status, scan, space and issues by category"></td>
+    <td width="50%"><img src="https://github.com/user-attachments/assets/dcc35f85-ced4-4a98-aa07-73b1a3c8169b" alt="Issue list: filters, label legend, actions on top, advice and blockers per item"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Dashboard</b>: overall status, scan, space, issues by category</td>
+    <td align="center"><b>Issue list</b>: filters, legend, actions on top, advice and blockers</td>
+  </tr>
+  <tr>
+    <td><img src="https://github.com/user-attachments/assets/9df6f340-7b2f-47a6-90e6-42d32ae91317" alt="Issue detail: recommended action, blockers, summary, paths and torrents"></td>
+    <td><img src="https://github.com/user-attachments/assets/1bc3e6de-ead2-4a7b-82e9-506d621fb69d" alt="Glossary: every term and action, searchable"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Issue detail</b>: recommended action, blockers, evidence</td>
+    <td align="center"><b>Glossary</b>: every term and action, searchable</td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="https://github.com/user-attachments/assets/f8a6b12e-0aad-467f-89ec-62eaff38dfd6" alt="Issue list on a phone" width="300"><br>
+  <b>On a phone</b>
+</p>
 
 ## Safety
 
