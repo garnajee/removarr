@@ -197,6 +197,80 @@ fn delete_replaced_needs_arr_not_upgrade_and_a_present_replacement() {
     ));
 }
 
+/// A weak name candidate of another movie of the same saga sorts before the real one.
+const LIB_OTHER: &str = "movies/Another Movie (2021)/Another.Movie.2021.1080p.BluRay.x264-NEW.mkv";
+
+/// `movie_world` plus a second library candidate (movie 8), with the download history of the
+/// torrent naming `history_movie` (none when `None`).
+fn two_candidates_world(history_movie: Option<i64>) -> Observation {
+    let (c, m) = (completed(), media());
+    let mut o = movie_world();
+    let at = o.inventories.iter().position(|i| i.root == m).unwrap();
+    let med = Inv {
+        inv: o.inventories.remove(at),
+    }
+    .dir("movies/Another Movie (2021)", 7)
+    .file(LIB_OTHER, 12, 2000)
+    .build();
+    o.inventories.push(med);
+    o.matches.push(candidate(
+        rp(&c, OLD),
+        rp(&m, LIB_OTHER),
+        sig(EntryKind::File, 1, 10, 1000, 1, 0o644),
+        sig(EntryKind::File, 1, 12, 2000, 1, 0o644),
+        ContentProof::None,
+    ));
+    o.arr[0]
+        .library
+        .push(library_entry(ArrService::Radarr, 8, rp(&m, LIB_OTHER)));
+    if let Some(movie) = history_movie {
+        o.arr[0].history = vec![ArrHistoryRecord {
+            download_id: Some(hash('a')),
+            media: Some(arr_media(ArrService::Radarr, movie)),
+            event_type: "grabbed".into(),
+            source_title: "x".into(),
+            date: NOW,
+        }];
+    }
+    o
+}
+
+#[test]
+fn delete_replaced_trusts_the_download_history_over_another_library_candidate() {
+    let s = live();
+    let subject = sub(&rp(&completed(), OLD));
+    let good = || {
+        Ok(movie_facts(
+            false,
+            &["Not an upgrade for existing movie file"],
+            3000,
+        ))
+    };
+    // The history names movie 7, one candidate is movie 7: the other candidate is ignored.
+    let o = two_candidates_world(Some(7));
+    let i = with_facts(&o, good());
+    let b = build(&i, &s, &delete_replaced(&i)).unwrap();
+    let a = action(&b, K::DeleteCompletedFile);
+    assert!(a.preconditions.iter().any(|p| matches!(p,
+        Precondition::ArrFingerprint { media, .. }
+            if media.service == ArrService::Radarr && media.media_id == 7)));
+    assert!(!a.preconditions.iter().any(|p| matches!(p,
+        Precondition::ArrFingerprint { media, .. } if media.media_id == 8)));
+    assert_eq!(b.plan.plan().arr_snapshots.len(), 1);
+
+    // Fail-closed: no history, or a history no candidate confirms, stays ambiguous.
+    for history in [None, Some(9)] {
+        let o = two_candidates_world(history);
+        let i = with_facts(&o, good());
+        let r = build(&i, &s, &delete_replaced(&i));
+        assert!(
+            has_code(&r, &subject, &B::ArrAmbiguous),
+            "{history:?}: {:?}",
+            excluded_codes(&r)
+        );
+    }
+}
+
 #[test]
 fn arr_score_or_profile_change_invalidates_the_plan() {
     let o = movie_world();

@@ -136,7 +136,7 @@ impl ArrCommander {
         }
         let mut files = Vec::new();
         for (folder, wanted) in by_folder {
-            let preview = self.reader.preview_raw(&folder, Some(wanted[0].1)).await?;
+            let preview = self.reader.preview_raw(&folder).await?;
             for (svc_path, media) in wanted {
                 let row = preview.iter().find(|d| d.path == svc_path).ok_or_else(|| {
                     ArrError::StateChanged(format!(

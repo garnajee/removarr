@@ -255,7 +255,7 @@
   "help.action.fix_mode": "Fixes the permissions of this entry only (not its content), if it belongs to removarr's user.",
   "help.action.remove_queue_item": "Removes the entry from the Sonarr/Radarr queue. The media and the torrent are kept.",
   "help.action.replace_release": "Asks Sonarr/Radarr to import the downloaded release in place of the library file, after checking coverage, duration and languages.",
-  "help.blocker.arr_ambiguous": "Several Sonarr/Radarr entries could match; removarr will not guess.",
+  "help.blocker.arr_ambiguous": "Sonarr/Radarr records disagree on which media this file belongs to (the detail names the media of the download and of the library candidates); removarr will not guess. In Sonarr/Radarr, check the download's history and the file's manual import, and fix the match if it is wrong. A plain Delete of the downloaded file stays possible.",
   "help.blocker.arr_hardlinks_disabled": "A warning, not a refusal: \"Use hardlinks\" is off in Sonarr/Radarr, so imports make copies that take extra space.",
   "help.blocker.arr_import_moved": "Sonarr/Radarr moved the files on import instead of linking or copying them.",
   "help.blocker.arr_missing": "Sonarr/Radarr has no entry for this media.",

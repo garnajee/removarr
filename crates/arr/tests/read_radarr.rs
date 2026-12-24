@@ -55,5 +55,45 @@ async fn queue_history_and_preview_for_a_movie() {
     assert_eq!(d.len(), 1);
     assert!(d[0].approved, "{:?}", d[0].rejections);
     assert!(d[0].episode_ids.is_empty());
+    // With a movieId, Radarr ignores `folder` and lists the movie's library folder instead:
+    // the preview names only the folder, and the media is checked on each row.
+    let preview = c
+        .fake
+        .recorded()
+        .into_iter()
+        .find(|x| x.path == "/api/v3/manualimport")
+        .unwrap();
+    assert!(
+        preview
+            .query
+            .get("folder")
+            .is_some_and(|f| f.ends_with("Synthetic.Movie.2021.1080p.BluRay-SYN")),
+        "{:?}",
+        preview.query
+    );
+    assert!(
+        !preview.query.contains_key("movieId"),
+        "{:?}",
+        preview.query
+    );
     assert_eq!(c.fake.mutating_count(), 0);
+}
+
+#[tokio::test]
+async fn preview_row_of_another_movie_is_rejected_locally() {
+    let c = radarr(&[]).await;
+    let d = c
+        .reader()
+        .manual_import_preview(
+            &completed("Synthetic.Movie.2021.1080p.BluRay-SYN"),
+            Some(&radarr_ref(8)),
+        )
+        .await
+        .unwrap();
+    assert_eq!(d.len(), 1);
+    assert!(!d[0].approved);
+    assert_eq!(
+        d[0].rejections,
+        vec!["removarr: ARR identified a different media".to_string()]
+    );
 }

@@ -336,7 +336,11 @@ impl<'a> Facts<'a> {
             }),
             Correlation::Ambiguous(_) | Correlation::Unidentified => Err(Blocker::new(
                 BlockerCode::ArrAmbiguous,
-                "ARR identity is ambiguous",
+                format!(
+                    "ARR identity is ambiguous: {}",
+                    self.corr
+                        .explain_content(hashes.iter(), paths.iter().copied())
+                ),
             )),
             Correlation::NotFound => Err(Blocker::new(
                 BlockerCode::ArrMissing,

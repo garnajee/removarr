@@ -4,7 +4,7 @@
 mod common;
 
 use common::*;
-use removarr_domain::arr::ArrService;
+use removarr_domain::arr::{ArrHistoryRecord, ArrMediaRef, ArrService};
 use removarr_domain::evidence::{ContentProof, EvidenceKind};
 use removarr_domain::fs::PhysicalId;
 use removarr_domain::issue::{BlockerCode as B, IssueCategory as C, Outcome, Severity, Unit};
@@ -318,6 +318,99 @@ fn different_release_in_the_library_needs_arr_and_is_never_auto_resolved() {
     let i3 = one(&r3, C::HardlinkMissing, "p:completed:Delta.FRENCH.720p.mkv");
     assert!(has(i3, &B::ServiceUnavailable(ServiceKind::Sonarr)));
     assert!(has(i3, &B::ArrMissing));
+}
+
+#[test]
+fn the_download_history_beats_a_weak_library_candidate_of_another_movie() {
+    // Two library candidates: a weak name match of movie 6 (sorted first) and movie 5.
+    let (wrong, right) = ("Delta.2.MULTi.1080p.mkv", "Delta.MULTi.1080p.mkv");
+    let c = Inv::new(completed())
+        .file("Delta.FRENCH.720p.mkv", 5, 40_960)
+        .build();
+    let m = Inv::new(media())
+        .file(wrong, 7, 61_440)
+        .file(right, 6, 81_920)
+        .build();
+    let t = Tor::new(
+        'd',
+        &completed(),
+        "stoppedUP",
+        1.0,
+        "Delta.FRENCH.720p.mkv",
+        &[("Delta.FRENCH.720p.mkv", "Delta.FRENCH.720p.mkv")],
+    );
+    let sa = c.entries[0].sig;
+    let sig_of = |rel: &str| {
+        m.entries
+            .iter()
+            .find(|e| e.path.rel.as_str() == rel)
+            .unwrap()
+            .sig
+    };
+    let (s_wrong, s_right) = (sig_of(wrong), sig_of(right));
+    let mut o = obs(vec![c, m], qb(snapshot(5, vec![t])));
+    o.matches = vec![
+        candidate(
+            rp(&completed(), "Delta.FRENCH.720p.mkv"),
+            rp(&media(), wrong),
+            sa,
+            s_wrong,
+            ContentProof::None,
+        ),
+        candidate(
+            rp(&completed(), "Delta.FRENCH.720p.mkv"),
+            rp(&media(), right),
+            sa,
+            s_right,
+            ContentProof::None,
+        ),
+    ];
+    let with_history = |movie: i64| {
+        let mut o = o.clone();
+        let mut a = arr_ok(
+            ArrService::Radarr,
+            vec![
+                library_entry(ArrService::Radarr, 6, rp(&media(), wrong)),
+                library_entry(ArrService::Radarr, 5, rp(&media(), right)),
+            ],
+            vec![],
+        );
+        a.history = vec![ArrHistoryRecord {
+            download_id: Some(hash('d')),
+            media: Some(ArrMediaRef {
+                service: ArrService::Radarr,
+                media_id: movie,
+                episode_ids: vec![],
+            }),
+            event_type: "grabbed".into(),
+            source_title: "x".into(),
+            date: NOW,
+        }];
+        o.arr = vec![a];
+        o
+    };
+    let subject = "p:completed:Delta.FRENCH.720p.mkv";
+    // The download names movie 5 and a candidate confirms it: the other candidate is ignored.
+    let r = run(&with_history(5));
+    let i = one(&r, C::HardlinkMissing, subject);
+    assert_eq!(i.outcome, Outcome::KeepManual);
+    assert!(has(i, &B::ArrNotUpgradeEvidence), "{:?}", i.blockers);
+    assert!(!has(i, &B::ArrAmbiguous), "{:?}", i.blockers);
+    // No candidate confirms the download's movie: ambiguous, and the detail names both sides.
+    let r = run(&with_history(9));
+    let i = one(&r, C::HardlinkMissing, subject);
+    let b = i
+        .blockers
+        .iter()
+        .find(|b| b.code == B::ArrAmbiguous)
+        .unwrap_or_else(|| panic!("{:?}", i.blockers));
+    assert!(
+        b.detail.contains(
+            "download -> radarr movie 9; library candidates -> radarr movie 5, radarr movie 6"
+        ),
+        "{}",
+        b.detail
+    );
 }
 
 #[test]

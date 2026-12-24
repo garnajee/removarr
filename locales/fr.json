@@ -255,7 +255,7 @@
   "help.action.fix_mode": "Corrige les permissions de cet élément seulement (pas de son contenu), s'il appartient à l'utilisateur de removarr.",
   "help.action.remove_queue_item": "Retire l'entrée de la file Sonarr/Radarr. Le média et le torrent sont conservés.",
   "help.action.replace_release": "Demande à Sonarr/Radarr d'importer la version téléchargée à la place du fichier de la médiathèque, après vérification de la couverture, de la durée et des langues.",
-  "help.blocker.arr_ambiguous": "Plusieurs entrées Sonarr/Radarr pourraient correspondre ; removarr ne devine pas.",
+  "help.blocker.arr_ambiguous": "Les données de Sonarr/Radarr ne s'accordent pas sur le média de ce fichier (le détail indique le média du téléchargement et celui des candidats de la bibliothèque) ; removarr ne devine pas. Dans Sonarr/Radarr, vérifiez l'historique du téléchargement et l'import manuel du fichier, puis corrigez l'association si elle est fausse. Une simple suppression (Supprimer) du fichier téléchargé reste possible.",
   "help.blocker.arr_hardlinks_disabled": "Un avertissement, pas un refus : « Utiliser les liens physiques » est désactivé dans Sonarr/Radarr, les imports font donc des copies qui prennent de la place en plus.",
   "help.blocker.arr_import_moved": "Sonarr/Radarr a déplacé les fichiers à l'import au lieu de les lier ou de les copier.",
   "help.blocker.arr_missing": "Sonarr/Radarr n'a aucune entrée pour ce média.",

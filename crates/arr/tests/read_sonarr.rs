@@ -270,7 +270,8 @@ async fn manual_import_preview_captures_arr_decisions_without_importing() {
     assert_eq!(d.len(), 4);
     let rec = c.fake.recorded();
     assert_eq!(rec[0].query.get("folder").unwrap(), V10_FOLDER);
-    assert_eq!(rec[0].query.get("seriesId").unwrap(), "1");
+    // With a seriesId, Sonarr ignores `folder` and lists the series folder instead.
+    assert!(!rec[0].query.contains_key("seriesId"), "{:?}", rec[0].query);
     assert_eq!(c.fake.mutating_count(), 0);
 
     let e1 = d

@@ -378,22 +378,14 @@ impl ArrReader {
         Ok(out)
     }
 
-    /// Raw manual-import preview rows for a service-side folder (GET only).
-    pub(crate) async fn preview_raw(
-        &self,
-        folder: &str,
-        media: Option<&ArrMediaRef>,
-    ) -> Result<Vec<ManualImportDto>, ArrError> {
-        let mut q = vec![
+    /// Raw manual-import preview rows for a service-side folder (GET only). Never sends
+    /// `seriesId`/`movieId`: with one, Sonarr and Radarr ignore `folder` and list the media's
+    /// library folder instead. Callers check the media ARR identifies on each row.
+    pub(crate) async fn preview_raw(&self, folder: &str) -> Result<Vec<ManualImportDto>, ArrError> {
+        let q = [
             ("folder", folder.to_string()),
             ("filterExistingFiles", "false".to_string()),
         ];
-        if let Some(m) = media {
-            q.push(match self.svc() {
-                ArrService::Sonarr => ("seriesId", m.media_id.to_string()),
-                ArrService::Radarr => ("movieId", m.media_id.to_string()),
-            });
-        }
         self.get(&format!("{}/manualimport", self.api()), &q).await
     }
 
@@ -874,7 +866,7 @@ impl ArrRead for ArrReader {
                 self.svc().as_str()
             ))
         })?;
-        let raw = self.preview_raw(&svc_folder, media).await?;
+        let raw = self.preview_raw(&svc_folder).await?;
         let mut out: Vec<ArrCandidateDecision> =
             raw.iter().map(|d| self.decision(d, media)).collect();
         out.sort_by(|a, b| a.subject.cmp(&b.subject));

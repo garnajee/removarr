@@ -6,6 +6,9 @@
 //! - several records naming the same media merge (their episode ids are united);
 //! - records naming different media, or a mix of identified and unidentified records, are
 //!   `Ambiguous` and never resolve to one media (fail-closed);
+//! - for one content unit, the download records (hash) come first: library path candidates
+//!   naming other media are ignored when one of them names the download's media
+//!   (`Correlator::for_content`);
 //! - a queue warning or error says nothing about hardlinks (INV-39): the queue classification
 //!   below never feeds a hardlink verdict.
 
@@ -129,23 +132,95 @@ impl Correlator {
         resolve(self.by_path.get(path))
     }
 
-    /// One content unit: every hash of the torrents holding it, plus its known paths. All
-    /// records found must agree on one media; paths and hashes ARR does not know are ignored.
+    /// Records of `hashes` (queue and download history) and of `paths` (library files).
+    fn records<'a>(
+        &self,
+        hashes: impl IntoIterator<Item = &'a TorrentHash>,
+        paths: impl IntoIterator<Item = &'a RootedPath>,
+    ) -> (Vec<Option<ArrMediaRef>>, Vec<Option<ArrMediaRef>>) {
+        let mut by_hash: Vec<Option<ArrMediaRef>> = Vec::new();
+        for h in hashes {
+            by_hash.extend(self.by_hash.get(h).into_iter().flatten().cloned());
+        }
+        let mut by_path: Vec<Option<ArrMediaRef>> = Vec::new();
+        for p in paths {
+            by_path.extend(self.by_path.get(p).into_iter().flatten().cloned());
+        }
+        (by_hash, by_path)
+    }
+
+    /// One content unit: every hash of the torrents holding it, plus its candidate library
+    /// paths. The download records (hashes) are the strongest evidence and resolve first:
+    /// - hash records naming one media `m`: `Unique(m)` when there is no path record or at
+    ///   least one path record names `m` (path records naming other media are weak name
+    ///   candidates and are ignored); `Ambiguous` when path records exist and none names `m`;
+    /// - hash records that are ambiguous or unidentified: that result;
+    /// - no hash record: the path records alone must agree on one media.
+    ///
+    /// Hashes and paths ARR does not know are ignored.
     #[must_use]
     pub fn for_content<'a>(
         &self,
         hashes: impl IntoIterator<Item = &'a TorrentHash>,
         paths: impl IntoIterator<Item = &'a RootedPath>,
     ) -> Correlation {
-        let mut all: Vec<Option<ArrMediaRef>> = Vec::new();
-        for h in hashes {
-            all.extend(self.by_hash.get(h).into_iter().flatten().cloned());
+        let (by_hash, by_path) = self.records(hashes, paths);
+        match resolve(Some(&by_hash)) {
+            Correlation::NotFound => resolve(Some(&by_path)),
+            Correlation::Unique(m) => {
+                let names_m = |r: &Option<ArrMediaRef>| {
+                    r.as_ref()
+                        .is_some_and(|r| r.service == m.service && r.media_id == m.media_id)
+                };
+                if by_path.is_empty() || by_path.iter().any(names_m) {
+                    Correlation::Unique(m)
+                } else {
+                    let mut all = by_hash;
+                    all.extend(by_path);
+                    resolve(Some(&all))
+                }
+            }
+            other => other,
         }
-        for p in paths {
-            all.extend(self.by_path.get(p).into_iter().flatten().cloned());
-        }
-        resolve(Some(&all))
     }
+
+    /// What the download records and the library candidates of one content unit name, for
+    /// blocker details (e.g. `download -> radarr movie 1108; library candidates -> radarr
+    /// movie 1109`).
+    #[must_use]
+    pub fn explain_content<'a>(
+        &self,
+        hashes: impl IntoIterator<Item = &'a TorrentHash>,
+        paths: impl IntoIterator<Item = &'a RootedPath>,
+    ) -> String {
+        let (by_hash, by_path) = self.records(hashes, paths);
+        format!(
+            "download -> {}; library candidates -> {}",
+            describe(&by_hash),
+            describe(&by_path)
+        )
+    }
+}
+
+/// Distinct media named by `records`, sorted (`radarr movie 7`, `sonarr series 1`).
+fn describe(records: &[Option<ArrMediaRef>]) -> String {
+    if records.is_empty() {
+        return "nothing".into();
+    }
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    for r in records {
+        seen.insert(match r {
+            Some(m) => {
+                let kind = match m.service {
+                    ArrService::Sonarr => "series",
+                    ArrService::Radarr => "movie",
+                };
+                format!("{} {kind} {}", m.service.as_str(), m.media_id)
+            }
+            None => "an unidentified item".into(),
+        });
+    }
+    seen.into_iter().collect::<Vec<_>>().join(", ")
 }
 
 /// What a queue item says about an import by ARR (INV-16, blocker `ImportInProgress`).
@@ -271,6 +346,96 @@ mod tests {
             date: crate::time::Timestamp(0),
         }]);
         assert!(matches!(c.by_hash(&h('a')), Correlation::Ambiguous(_)));
+    }
+
+    fn radarr(movie: i64) -> ArrMediaRef {
+        ArrMediaRef {
+            service: ArrService::Radarr,
+            media_id: movie,
+            episode_ids: vec![],
+        }
+    }
+
+    fn lib(name: &str) -> RootedPath {
+        RootedPath::parse("media-0000000a", &format!("movies/{name}.mkv")).unwrap()
+    }
+
+    fn no_hash<'a>() -> [&'a TorrentHash; 0] {
+        []
+    }
+
+    fn no_path<'a>() -> [&'a RootedPath; 0] {
+        []
+    }
+
+    /// Hash 'a' -> movie 1108 (download history); library files: `right` (1108), `wrong`
+    /// (1109); hash 'b' -> movies 1 and 2.
+    fn content_correlator() -> Correlator {
+        let mut c = Correlator::new();
+        let history = |hash: char, movie: i64| ArrHistoryRecord {
+            download_id: Some(h(hash)),
+            media: Some(radarr(movie)),
+            event_type: "grabbed".into(),
+            source_title: "x".into(),
+            date: crate::time::Timestamp(0),
+        };
+        c.add_history(&[history('a', 1108), history('b', 1), history('b', 2)]);
+        c.by_path.insert(lib("right"), vec![Some(radarr(1108))]);
+        c.by_path.insert(lib("wrong"), vec![Some(radarr(1109))]);
+        c
+    }
+
+    #[test]
+    fn content_trusts_the_download_over_weak_library_candidates() {
+        let c = content_correlator();
+        let (right, wrong) = (lib("right"), lib("wrong"));
+        // hash{A} + paths{A, B}: the candidate naming another movie is ignored.
+        assert_eq!(
+            c.for_content([&h('a')], [&right, &wrong]),
+            Correlation::Unique(radarr(1108))
+        );
+        assert_eq!(
+            c.for_content([&h('a')], [&wrong, &right]),
+            Correlation::Unique(radarr(1108))
+        );
+        // hash{A} alone.
+        assert_eq!(
+            c.for_content([&h('a')], no_path()),
+            Correlation::Unique(radarr(1108))
+        );
+        // hash{A} + paths{B}: nothing confirms the download's movie.
+        assert!(matches!(
+            c.for_content([&h('a')], [&wrong]),
+            Correlation::Ambiguous(v) if v.len() == 2
+        ));
+        // No hash record + paths{A, B}: the paths alone must agree.
+        assert!(matches!(
+            c.for_content([&h('f')], [&right, &wrong]),
+            Correlation::Ambiguous(v) if v.len() == 2
+        ));
+        assert_eq!(
+            c.for_content(no_hash(), [&wrong]),
+            Correlation::Unique(radarr(1109))
+        );
+        // Ambiguous hash records stay ambiguous, whatever the paths say.
+        assert!(matches!(
+            c.for_content([&h('b')], [&right]),
+            Correlation::Ambiguous(v) if v.len() == 2
+        ));
+        assert_eq!(c.for_content(no_hash(), no_path()), Correlation::NotFound);
+    }
+
+    #[test]
+    fn content_explanation_names_both_sources() {
+        let c = content_correlator();
+        assert_eq!(
+            c.explain_content([&h('a')], [&lib("wrong")]),
+            "download -> radarr movie 1108; library candidates -> radarr movie 1109"
+        );
+        assert_eq!(
+            c.explain_content([&h('f')], no_path()),
+            "download -> nothing; library candidates -> nothing"
+        );
     }
 
     #[test]
