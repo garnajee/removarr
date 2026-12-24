@@ -7,7 +7,9 @@ use common::*;
 use removarr_domain::arr::{ArrHistoryRecord, ArrMediaRef, ArrService};
 use removarr_domain::evidence::{ContentProof, EvidenceKind};
 use removarr_domain::fs::PhysicalId;
-use removarr_domain::issue::{BlockerCode as B, IssueCategory as C, Outcome, Severity, Unit};
+use removarr_domain::issue::{
+    BlockerCode as B, Issue, IssueCategory as C, Outcome, Severity, Unit,
+};
 use removarr_domain::session::ServiceKind;
 use removarr_workflows::issues::{QbitObservation, evidence_level};
 
@@ -844,6 +846,25 @@ fn owner_mismatch_and_unwritable_parent_directories_are_reported() {
         "own entry: a targeted mode fix is possible"
     );
     assert_eq!(ro.outcome, Outcome::KeepManual);
+    // The item page builds the server-side fix from this note: kind, uid, gid, mode.
+    let stat = |i: &Issue| {
+        i.evidence.iter().find_map(|e| match &e.kind {
+            EvidenceKind::Identity { subject, .. } => subject
+                .strip_prefix("note:permission:stat:")
+                .map(str::to_string),
+            _ => None,
+        })
+    };
+    assert!(
+        stat(dir).is_some_and(|s| s.starts_with("dir:") && s.ends_with(":0555")),
+        "{:?}",
+        stat(dir)
+    );
+    assert!(
+        stat(own).is_some_and(|s| s.starts_with("file:0:")),
+        "{:?}",
+        stat(own)
+    );
 }
 
 #[test]

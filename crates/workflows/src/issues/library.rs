@@ -176,7 +176,12 @@ pub(crate) fn permissions(ctx: &Ctx<'_>, out: &mut Vec<Issue>) {
         // Owner and mode as scanned: the item page explains what to change on the server.
         d.evidence.push(ctx.note(
             format!(
-                "permission:stat:{}:{}:{:04o}",
+                "permission:stat:{}:{}:{}:{:04o}",
+                if sig.kind == EntryKind::Dir {
+                    "dir"
+                } else {
+                    "file"
+                },
                 sig.uid,
                 sig.gid,
                 sig.mode & 0o7777
