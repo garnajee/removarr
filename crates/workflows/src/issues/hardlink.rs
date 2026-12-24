@@ -302,10 +302,12 @@ pub(crate) fn hardlink_missing(ctx: &Ctx<'_>, out: &mut Vec<Issue>) {
                     "a full comparison found different bytes",
                 )]);
             }
-            if let Some(first) = other.first() {
+            if !other.is_empty() {
                 // A different release of the same title is in the library: ARR decides, and
                 // nothing here proves it (INV-11). The potential is a label, never a promise.
-                d.block(identity_blockers(ctx, &owners, &[&first.tgt.path]));
+                // Every candidate counts, as at plan time (`identity_of`).
+                let targets: Vec<&RootedPath> = other.iter().map(|p| &p.tgt.path).collect();
+                d.block(identity_blockers(ctx, &owners, &targets));
                 let (bytes, phys) = ctx.potential(&[e], &ctx.media_phys);
                 d.potential_bytes = bytes;
                 d.physical_ids = phys;

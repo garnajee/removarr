@@ -56,7 +56,11 @@ pub(crate) fn identity_blockers(
         )),
         Correlation::Ambiguous(_) | Correlation::Unidentified => out.push(Blocker::new(
             BlockerCode::ArrAmbiguous,
-            "ARR identity is ambiguous",
+            format!(
+                "ARR identity is ambiguous: {}",
+                ctx.corr
+                    .explain_content(hashes.iter(), paths.iter().copied())
+            ),
         )),
         Correlation::NotFound => out.push(Blocker::new(
             BlockerCode::ArrMissing,
