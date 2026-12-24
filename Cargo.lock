@@ -1732,7 +1732,7 @@ checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
 
 [[package]]
 name = "removarr"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "argon2",
  "async-trait",
@@ -1762,7 +1762,7 @@ dependencies = [
 
 [[package]]
 name = "removarr-arr"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "async-trait",
  "removarr-config",
@@ -1781,7 +1781,7 @@ dependencies = [
 
 [[package]]
 name = "removarr-config"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "ipnet",
  "proptest",
@@ -1799,7 +1799,7 @@ dependencies = [
 
 [[package]]
 name = "removarr-domain"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "async-trait",
  "proptest",
@@ -1812,7 +1812,7 @@ dependencies = [
 
 [[package]]
 name = "removarr-e2e-perf"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "argon2",
  "axum",
@@ -1834,7 +1834,7 @@ dependencies = [
 
 [[package]]
 name = "removarr-fs"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "async-trait",
  "removarr-config",
@@ -1850,7 +1850,7 @@ dependencies = [
 
 [[package]]
 name = "removarr-integration-tests"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "argon2",
  "async-trait",
@@ -1877,7 +1877,7 @@ dependencies = [
 
 [[package]]
 name = "removarr-jellyfin"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "async-trait",
  "removarr-config",
@@ -1895,7 +1895,7 @@ dependencies = [
 
 [[package]]
 name = "removarr-jobs"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "async-trait",
  "getrandom 0.3.4",
@@ -1917,7 +1917,7 @@ dependencies = [
 
 [[package]]
 name = "removarr-matching"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "async-trait",
  "proptest",
@@ -1937,7 +1937,7 @@ dependencies = [
 
 [[package]]
 name = "removarr-qbit"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "async-trait",
  "removarr-config",
@@ -1955,7 +1955,7 @@ dependencies = [
 
 [[package]]
 name = "removarr-reporting"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "jiff",
  "removarr-domain",
@@ -1973,7 +1973,7 @@ dependencies = [
 
 [[package]]
 name = "removarr-storage"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "async-trait",
  "removarr-domain",
@@ -1989,7 +1989,7 @@ dependencies = [
 
 [[package]]
 name = "removarr-testkit"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "axum",
  "removarr-domain",
@@ -2002,7 +2002,7 @@ dependencies = [
 
 [[package]]
 name = "removarr-web"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "argon2",
  "askama",
@@ -2035,7 +2035,7 @@ dependencies = [
 
 [[package]]
 name = "removarr-workflows"
-version = "0.1.7"
+version = "0.1.8"
 dependencies = [
  "async-trait",
  "removarr-config",
